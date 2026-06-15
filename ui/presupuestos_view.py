@@ -32,7 +32,7 @@ class PresupuestosView(ctk.CTkFrame):
             self.app.create_ribbon_button(grp_editor, "‹ Volver al listado", self.mostrar_listado).pack(side="left")
         else:
             grp_acciones = ctk.CTkFrame(container, fg_color="transparent")
-            grp_acciones.pack(side="left", padx=20, pady=25)
+            grp_acciones.pack(side="left", padx=10, pady=25)
             self.app.create_ribbon_button(grp_acciones, "Crear", self.mostrar_editor).pack(side="left", padx=5)
             self.app.create_ribbon_button(grp_acciones, "Editar Estado", self.cambiar_estado_ui).pack(side="left", padx=5)
             self.app.create_ribbon_button(grp_acciones, "❌ Borrar", self.borrar_ui, text_color="#C43D3D").pack(side="left", padx=5)
@@ -40,14 +40,14 @@ class PresupuestosView(ctk.CTkFrame):
             ctk.CTkFrame(container, width=1, fg_color="#AEC9E4").pack(side="left", fill="y", pady=15)
             
             grp_pdf = ctk.CTkFrame(container, fg_color="transparent")
-            grp_pdf.pack(side="left", padx=20, pady=25)
+            grp_pdf.pack(side="left", padx=10, pady=25)
             self.app.create_ribbon_button(grp_pdf, "Abrir PDF", self.abrir_pdf_ui).pack(side="left", padx=5)
             self.app.create_ribbon_button(grp_pdf, "Re-Generar PDF", self.regenerar_pdf).pack(side="left", padx=5)
             
             ctk.CTkFrame(container, width=1, fg_color="#AEC9E4").pack(side="left", fill="y", pady=15)
             
             grp_conv = ctk.CTkFrame(container, fg_color="transparent")
-            grp_conv.pack(side="left", padx=20, pady=25)
+            grp_conv.pack(side="left", padx=10, pady=25)
             self.app.create_ribbon_button(grp_conv, "A Factura", self.convertir_ui).pack(side="left", padx=5)
             self.app.create_ribbon_button(grp_conv, "Ver Factura", self.ver_factura).pack(side="left", padx=5)
             
@@ -82,11 +82,11 @@ class PresupuestosView(ctk.CTkFrame):
         content = ctk.CTkFrame(self.list_frame, fg_color="transparent")
         content.pack(fill="both", expand=True, padx=20, pady=20)
         
-        cols = [("id", "Código", 80), ("num", "Nº Doc", 150), ("cliente", "Cliente", 350), ("fecha", "Fecha", 120), ("total", "Total", 150), ("estado", "Estado", 150), ("ref", "Ref. Fac", 150)]
+        cols = [("id", "Código", 80, "w"), ("num", "Nº Doc", 150, "w"), ("cliente", "Cliente", 350, "w"), ("fecha", "Fecha", 120, "w"), ("total", "Total", 150, "w"), ("estado", "Estado", 150, "w"), ("ref", "Ref. Fac", 150, "w")]
         self.tree = ttk.Treeview(content, columns=[c[0] for c in cols], show="headings", selectmode="browse")
-        for cid, text, width in cols:
-            self.tree.heading(cid, text=text, command=lambda _c=cid, _t=text: self.app.sort_column(self.tree, _c, False, _t), anchor="w")
-            self.tree.column(cid, width=width, anchor="w")
+        for cid, text, width, anchor in cols:
+            self.tree.heading(cid, text=text, command=lambda _c=cid, _t=text: self.app.sort_column(self.tree, _c, False, _t), anchor=anchor)
+            self.tree.column(cid, width=width, anchor=anchor)
             
         scroll = ttk.Scrollbar(content, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
@@ -108,7 +108,9 @@ class PresupuestosView(ctk.CTkFrame):
 
     def abrir_pdf_ui(self):
         datos = self.obtener_seleccionado()
-        if datos: self.app.abrir_archivo_pdf(os.path.abspath(self.app.nombre_archivo_documento("PRESUPUESTO", str(datos[1]))))
+        if datos: 
+            cliente_nombre = datos[2]
+            self.app.abrir_archivo_pdf(os.path.abspath(self.app.nombre_archivo_documento("PRESUPUESTO", str(datos[1]), cliente_nombre)))
 
     def borrar_ui(self):
         datos = self.obtener_seleccionado()
@@ -148,7 +150,7 @@ class PresupuestosView(ctk.CTkFrame):
             messagebox.showerror("Error", "El cliente fue eliminado. No se puede regenerar.")
             return
             
-        cl_dict = {'id': c_raw[0], 'nombre': c_raw[1].upper(), 'nif': c_raw[2], 'direccion': c_raw[3], 'email': c_raw[5] if len(c_raw)>5 else "", 'telefono': c_raw[6] if len(c_raw)>6 else ""}
+        cl_dict = {'id': c_raw[0], 'nombre': c_raw[1].upper(), 'nif': c_raw[2], 'direccion': c_raw[3], 'email': c_raw[4] if len(c_raw)>4 else "", 'telefono': c_raw[5] if len(c_raw)>5 else ""}
         items = []
         for l in lin:
             dto = l[6] if len(l)>6 and l[6] else 0.0
@@ -156,7 +158,7 @@ class PresupuestosView(ctk.CTkFrame):
         
         subt, iva, tot = cab[5], cab[6], cab[7]
         cuota = subt * (iva/100)
-        archivo = self.app.nombre_archivo_documento("PRESUPUESTO", str(datos[1]))
+        archivo = self.app.nombre_archivo_documento("PRESUPUESTO", str(datos[1]), cl_dict["nombre"])
         
         PDFGenerator(archivo).generate("PRESUPUESTO", str(datos[1]), cab[3], cl_dict, items, subt, iva, cuota, tot)
         self.app.abrir_archivo_pdf(os.path.abspath(archivo))
@@ -182,6 +184,7 @@ class PresupuestosView(ctk.CTkFrame):
         ctk.CTkLabel(modal, text="Nº de la nueva factura:", font=("Segoe UI", 12, "bold"), text_color="#111827").pack(pady=(20,10))
         e_fac = ctk.CTkEntry(modal, width=220, border_color="#AEC9E4", height=32)
         e_fac.pack(pady=5)
+        e_fac.insert(0, str(datos[1]))
 
         def ejecutar():
             num = e_fac.get().strip()
@@ -190,7 +193,7 @@ class PresupuestosView(ctk.CTkFrame):
                 cab, lin, c_raw = self.db.get_presupuesto_completo(datos[0])
                 if not c_raw: raise ValueError("El cliente fue eliminado.")
                 
-                cl_dict = {'id': c_raw[0], 'nombre': c_raw[1].upper(), 'nif': c_raw[2], 'direccion': c_raw[3], 'email': c_raw[5] if len(c_raw)>5 else "", 'telefono': c_raw[6] if len(c_raw)>6 else ""}
+                cl_dict = {'id': c_raw[0], 'nombre': c_raw[1].upper(), 'nif': c_raw[2], 'direccion': c_raw[3], 'email': c_raw[4] if len(c_raw)>4 else "", 'telefono': c_raw[5] if len(c_raw)>5 else ""}
                 items, l_db = [], []
                 for l in lin:
                     dto = l[6] if len(l)>6 and l[6] else 0.0
@@ -202,7 +205,7 @@ class PresupuestosView(ctk.CTkFrame):
                 tot = subt + cuota
                 f_act = datetime.now().strftime("%d/%m/%Y")
                 
-                archivo = self.app.nombre_archivo_documento("FACTURA", num)
+                archivo = self.app.nombre_archivo_documento("FACTURA", num, cl_dict["nombre"])
                 PDFGenerator(archivo).generate("FACTURA", num, f_act, cl_dict, items, subt, iva, cuota, tot)
                 self.db.convertir_presupuesto_a_factura(datos[0], num, f_act, l_db)
                 
@@ -283,8 +286,8 @@ class PresupuestosView(ctk.CTkFrame):
         ctk.CTkLabel(fields, text="%", text_color="#111827", font=("Segoe UI", 11)).grid(row=0, column=8, padx=(5,25), sticky="w")
 
         ctk.CTkLabel(fields, text="Importe:", text_color="#1E3F66", font=("Segoe UI", 12, "bold")).grid(row=0, column=9, padx=(0,5), sticky="e")
-        lbl_imp = ctk.CTkLabel(fields, text="0.00 €", text_color="#1E3F66", font=("Segoe UI", 13, "bold"), width=80, anchor="e")
-        lbl_imp.grid(row=0, column=10, padx=(0,10), sticky="e")
+        lbl_imp = ctk.CTkLabel(fields, text="0.00 €", text_color="#1E3F66", font=("Segoe UI", 13, "bold"), width=80, anchor="w")
+        lbl_imp.grid(row=0, column=10, padx=(0,10), sticky="w")
         
         tw = (desc, cant, prec, dto, lbl_imp)
         self.widgets_lineas.append(tw)
@@ -352,7 +355,7 @@ class PresupuestosView(ctk.CTkFrame):
         cuota = round(subt * (iva / 100), 2)
         tot = round(subt + cuota, 2)
         f_act = datetime.now().strftime("%d/%m/%Y")
-        archivo = self.app.nombre_archivo_documento("PRESUPUESTO", num)
+        archivo = self.app.nombre_archivo_documento("PRESUPUESTO", num, c_db["nombre"])
         
         try:
             PDFGenerator(archivo).generate("PRESUPUESTO", num, f_act, c_db, items, subt, iva, cuota, tot)

@@ -104,7 +104,7 @@ class PDFGenerator:
         self.c.drawString(340, y + 6, "Cantidad")
         self.c.drawString(390, y + 6, "Precio U.")
         self.c.drawString(450, y + 6, "% Dto.")
-        self.c.drawRightString(540, y + 6, "Importe")
+        self.c.drawString(500, y + 6, "Importe")
         
         self.c.setFillColor(colors.black)
         return y - 20
@@ -134,7 +134,7 @@ class PDFGenerator:
             self.c.drawString(340, y, str(item.get('cantidad', '')))
             self.c.drawString(390, y, str(item.get('precio', '')))
             self.c.drawString(450, y, str(item.get('dto', '')))
-            self.c.drawRightString(540, y, str(item.get('importe', '')))
+            self.c.drawString(500, y, str(item.get('importe', '')))
             
             self.c.setStrokeColor(colors.HexColor("#E2E8F0"))
             self.c.setLineWidth(0.5)

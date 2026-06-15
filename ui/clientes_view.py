@@ -27,19 +27,19 @@ class ClientesView(ctk.CTkFrame):
         container.pack(fill="both", expand=True)
         
         grp_acciones = ctk.CTkFrame(container, fg_color="transparent")
-        grp_acciones.pack(side="left", padx=20, pady=25)
+        grp_acciones.pack(side="left", padx=10, pady=20)
         self.app.create_ribbon_button(grp_acciones, "Crear", self.abrir_formulario).pack(side="left", padx=5)
         self.app.create_ribbon_button(grp_acciones, "Editar", self.editar_ui).pack(side="left", padx=5)
-        self.app.create_ribbon_button(grp_acciones, "❌ Borrar", self.borrar_ui, text_color="#C43D3D").pack(side="left", padx=5)
+        self.app.create_ribbon_button(grp_acciones, "Borrar", self.borrar_ui, text_color="#C43D3D").pack(side="left", padx=5)
         
         ctk.CTkFrame(container, width=1, fg_color="#AEC9E4").pack(side="left", fill="y", pady=15)
         
         grp_docs = ctk.CTkFrame(container, fg_color="transparent")
-        grp_docs.pack(side="left", padx=20, pady=25)
+        grp_docs.pack(side="left", padx=10, pady=20)
         self.app.create_ribbon_button(grp_docs, "Crear Presupuesto", self.crear_presupuesto_desde_cliente).pack(side="left", padx=5)
         
         grp_buscar = ctk.CTkFrame(container, fg_color="transparent")
-        grp_buscar.pack(side="right", padx=20, pady=25)
+        grp_buscar.pack(side="right", padx=20, pady=20)
         self.search_entry = ctk.CTkEntry(grp_buscar, placeholder_text="Buscar cliente...", width=250, height=36, border_color="#AEC9E4", fg_color="#FFFFFF", text_color="#111827")
         self.search_entry.pack(side="right")
         self.search_entry.bind("<KeyRelease>", lambda e: self.cargar_datos(self.search_entry.get()))
@@ -48,7 +48,7 @@ class ClientesView(ctk.CTkFrame):
         for item in self.tree.get_children():
             self.tree.delete(item)
         for c in self.db.get_clientes(query):
-            self.tree.insert("", "end", values=(c[0], c[1].upper(), c[2], c[3], c[6] if len(c)>6 else "", c[5] if len(c)>5 else ""))
+            self.tree.insert("", "end", values=(c[0], c[1].upper(), c[2], c[3], c[5] if len(c)>5 else "", c[4] if len(c)>4 else ""))
         self.app.aplicar_estilo_rayado(self.tree)
 
     def obtener_seleccionado(self):
@@ -84,21 +84,21 @@ class ClientesView(ctk.CTkFrame):
     def abrir_formulario(self, datos=None):
         modal = ctk.CTkToplevel(self.app)
         modal.title("")
-        modal.geometry("400x380")
+        modal.geometry("450x380")
         modal.transient(self.app)
         modal.grab_set()
-        modal.configure(fg_color="#F0F4F9")
+        modal.configure(fg_color="#F3F4F6")
         
         header = ctk.CTkFrame(modal, fg_color="#1E3F66", corner_radius=0, height=40)
         header.pack(fill="x")
-        ctk.CTkLabel(header, text="Ficha de Cliente" if not datos else "Editar Cliente", text_color="white", font=("Segoe UI", 14, "bold")).pack(pady=8)
+        ctk.CTkLabel(header, text="Ficha de Cliente" if not datos else "Editar Cliente", text_color="white", font=("Segoe UI", 13, "bold")).pack(pady=8)
         
         f = ctk.CTkFrame(modal, fg_color="transparent")
         f.pack(fill="both", expand=True, padx=20, pady=10)
         
         def add_row(lbl, row, val=""):
             ctk.CTkLabel(f, text=lbl, text_color="#111827", font=("Segoe UI", 12, "bold")).grid(row=row, column=0, sticky="e", padx=10, pady=10)
-            e = ctk.CTkEntry(f, width=220, border_color="#AEC9E4", height=32, fg_color="#FFFFFF", text_color="#111827")
+            e = ctk.CTkEntry(f, width=260, border_color="#AEC9E4", height=32, fg_color="#FFFFFF", text_color="#111827")
             e.grid(row=row, column=1, sticky="w", pady=10, padx=5)
             if val: e.insert(0, val)
             return e

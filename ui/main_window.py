@@ -29,26 +29,32 @@ class MainWindow(ctk.CTk):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(1, weight=1)
         
-        self.ribbon_frame = ctk.CTkFrame(self, height=85, corner_radius=0, fg_color="#E3EDF7", border_color="#AEC9E4", border_width=1)
-        self.ribbon_frame.grid(row=0, column=0, columnspan=2, sticky="ew")
-        self.ribbon_frame.grid_propagate(False)
+        self.ribbon_container = ctk.CTkFrame(self, height=75, corner_radius=0, fg_color="#D9E8F5", border_color="#AEC9E4", border_width=1)
+        self.ribbon_container.grid(row=0, column=0, columnspan=2, sticky="ew")
+        self.ribbon_container.grid_propagate(False)
         
-        self.sidebar = ctk.CTkFrame(self, width=220, corner_radius=0, fg_color="#1E3F66")
+        self.btn_toggle = ctk.CTkButton(self.ribbon_container, text="☰", width=40, height=40, fg_color="transparent", text_color="#1E3F66", hover_color="#CBE3F8", font=("Segoe UI", 20), command=self.toggle_sidebar)
+        self.btn_toggle.pack(side="left", padx=15)
+        
+        self.ribbon_frame = ctk.CTkFrame(self.ribbon_container, fg_color="transparent")
+        self.ribbon_frame.pack(side="left", fill="both", expand=True)
+        
+        self.sidebar = ctk.CTkFrame(self, width=200, corner_radius=0, fg_color="#FFFFFF", border_color="#D1D5DB", border_width=1)
         self.sidebar.grid(row=1, column=0, sticky="nsew")
         self.sidebar.grid_rowconfigure(5, weight=1)
         
-        btn_kws = {"fg_color": "transparent", "text_color": "#FFFFFF", "hover_color": "#29629E", "font": ("Segoe UI", 13, "bold"), "anchor": "w", "height": 45}
+        btn_kws = {"fg_color": "transparent", "text_color": "#1E3F66", "hover_color": "#E3EDF7", "font": ("Segoe UI", 14, "bold"), "anchor": "w", "height": 45}
         
         ctk.CTkFrame(self.sidebar, fg_color="transparent", height=15).pack(pady=5)
         
-        self.btn_cl = ctk.CTkButton(self.sidebar, text="Clientes", command=lambda: self.show_view("clientes"), **btn_kws)
+        self.btn_cl = ctk.CTkButton(self.sidebar, text="  Clientes", command=lambda: self.show_view("clientes"), **btn_kws)
         self.btn_cl.pack(fill="x", padx=10, pady=5)
-        self.btn_pr = ctk.CTkButton(self.sidebar, text="Presupuestos", command=lambda: self.show_view("presupuestos"), **btn_kws)
+        self.btn_pr = ctk.CTkButton(self.sidebar, text="  Presupuestos", command=lambda: self.show_view("presupuestos"), **btn_kws)
         self.btn_pr.pack(fill="x", padx=10, pady=5)
-        self.btn_fc = ctk.CTkButton(self.sidebar, text="Facturas", command=lambda: self.show_view("facturas"), **btn_kws)
+        self.btn_fc = ctk.CTkButton(self.sidebar, text="  Facturas", command=lambda: self.show_view("facturas"), **btn_kws)
         self.btn_fc.pack(fill="x", padx=10, pady=5)
         
-        self.main_container = ctk.CTkFrame(self, corner_radius=0, fg_color="#FFFFFF")
+        self.main_container = ctk.CTkFrame(self, corner_radius=0, fg_color="#F3F4F6")
         self.main_container.grid(row=1, column=1, sticky="nsew")
         self.main_container.grid_rowconfigure(0, weight=1)
         self.main_container.grid_columnconfigure(0, weight=1)
@@ -63,6 +69,12 @@ class MainWindow(ctk.CTk):
         
         self.show_view("clientes")
 
+    def toggle_sidebar(self):
+        if self.sidebar.winfo_viewable():
+            self.sidebar.grid_remove()
+        else:
+            self.sidebar.grid()
+
     def setup_ttk_style(self):
         style = ttk.Style()
         style.theme_use("clam")
@@ -75,9 +87,9 @@ class MainWindow(ctk.CTk):
         return ctk.CTkButton(parent, text=text, command=command, fg_color=fg_color, text_color=text_color, hover_color="#F3F4F6", border_color="#AEC9E4", border_width=1, corner_radius=2, font=("Segoe UI", 12, "bold"), height=36)
 
     def show_view(self, view_name):
-        self.btn_cl.configure(fg_color="#29629E" if view_name == "clientes" else "transparent")
-        self.btn_pr.configure(fg_color="#29629E" if view_name == "presupuestos" else "transparent")
-        self.btn_fc.configure(fg_color="#29629E" if view_name == "facturas" else "transparent")
+        self.btn_cl.configure(fg_color="#D9E8F5" if view_name == "clientes" else "transparent")
+        self.btn_pr.configure(fg_color="#D9E8F5" if view_name == "presupuestos" else "transparent")
+        self.btn_fc.configure(fg_color="#D9E8F5" if view_name == "facturas" else "transparent")
         
         for view in self.views.values():
             view.grid_remove()
@@ -112,7 +124,7 @@ class MainWindow(ctk.CTk):
         tree.heading(col, text=col_text + arrow, command=lambda: self.sort_column(tree, col, not reverse, col_text))
 
     def aplicar_estilo_rayado(self, tree):
-        tree.tag_configure('oddrow', background='#F0F4F9')
+        tree.tag_configure('oddrow', background='#F8FAFC')
         tree.tag_configure('evenrow', background='#FFFFFF')
         for index, item in enumerate(tree.get_children()):
             tag = 'evenrow' if index % 2 == 0 else 'oddrow'
@@ -125,10 +137,11 @@ class MainWindow(ctk.CTk):
         except Exception as e:
             messagebox.showerror("Error", f"No se pudo abrir el archivo:\n{e}")
 
-    def nombre_archivo_documento(self, tipo_doc, num_doc):
+    def nombre_archivo_documento(self, tipo_doc, num_doc, nombre_cliente):
         prefijo = "Presupuesto" if tipo_doc == "PRESUPUESTO" else "Factura"
         numero_limpio = re.sub(r'[<>:"/\\|?*]', "_", num_doc).strip()
-        return f"documentos/{prefijo}_{numero_limpio}.pdf"
+        cliente_limpio = re.sub(r'[<>:"/\\|?* ]', "_", nombre_cliente).strip()
+        return f"documentos/{prefijo}_{numero_limpio}_{cliente_limpio}.pdf"
 
     def get_formato_clientes_combo(self):
         clientes = self.db.get_clientes()
@@ -139,6 +152,6 @@ class MainWindow(ctk.CTk):
             lista.append(display)
             dic[display] = {
                 "id": c[0], "nombre": c[1].upper(), "nif": c[2], "direccion": c[3], 
-                "email": c[5] if len(c)>5 else "", "telefono": c[6] if len(c)>6 else ""
+                "email": c[4] if len(c)>4 else "", "telefono": c[5] if len(c)>5 else ""
             }
         return lista, dic

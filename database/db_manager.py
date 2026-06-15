@@ -127,7 +127,7 @@ class DatabaseManager:
         if search_query:
             query = f"%{search_query}%"
             cursor.execute('''
-                SELECT * FROM Clientes 
+                SELECT id, nombre_fiscal, cif_nif, direccion, email, telefono FROM Clientes 
                 WHERE nombre_fiscal LIKE ?
                    OR cif_nif LIKE ?
                    OR id LIKE ?
@@ -137,7 +137,7 @@ class DatabaseManager:
                 ORDER BY id
             ''', (query, query, query, query, query, query))
         else:
-            cursor.execute('SELECT * FROM Clientes ORDER BY id')
+            cursor.execute('SELECT id, nombre_fiscal, cif_nif, direccion, email, telefono FROM Clientes ORDER BY id')
         rows = cursor.fetchall()
         conn.close()
         return rows
@@ -145,7 +145,7 @@ class DatabaseManager:
     def get_cliente_por_id(self, id_cliente):
         conn = self.get_connection()
         cursor = conn.cursor()
-        cursor.execute('SELECT * FROM Clientes WHERE id=?', (id_cliente,))
+        cursor.execute('SELECT id, nombre_fiscal, cif_nif, direccion, email, telefono FROM Clientes WHERE id=?', (id_cliente,))
         row = cursor.fetchone()
         conn.close()
         return row
@@ -210,15 +210,16 @@ class DatabaseManager:
     def get_presupuesto_completo(self, id_presupuesto):
         conn = self.get_connection()
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM Documentos_Cabecera WHERE id=?", (id_presupuesto,))
+        cursor.execute("SELECT id, tipo_documento, numero_documento, fecha, id_cliente, subtotal, porcentaje_iva, total, estado, ref_factura FROM Documentos_Cabecera WHERE id=?", (id_presupuesto,))
         cabecera = cursor.fetchone()
         if not cabecera:
             conn.close()
             return None, [], None
 
-        cursor.execute("SELECT * FROM Documentos_Lineas WHERE id_cabecera=?", (id_presupuesto,))
+        cursor.execute("SELECT id, id_cabecera, descripcion, cantidad, precio_unitario, importe, descuento FROM Documentos_Lineas WHERE id_cabecera=?", (id_presupuesto,))
         lineas = cursor.fetchall()
-        cursor.execute("SELECT * FROM Clientes WHERE id=?", (cabecera[4],))
+        
+        cursor.execute("SELECT id, nombre_fiscal, cif_nif, direccion, email, telefono FROM Clientes WHERE id=?", (cabecera[4],))
         cliente = cursor.fetchone()
         conn.close()
         return cabecera, lineas, cliente
@@ -228,7 +229,7 @@ class DatabaseManager:
         try:
             cursor = conn.cursor()
             cursor.execute("BEGIN")
-            cursor.execute("SELECT * FROM Documentos_Cabecera WHERE id=?", (id_presupuesto,))
+            cursor.execute("SELECT id, tipo_documento, numero_documento, fecha, id_cliente, subtotal, porcentaje_iva, total, estado, ref_factura FROM Documentos_Cabecera WHERE id=?", (id_presupuesto,))
             cabecera = cursor.fetchone()
             if not cabecera:
                 raise ValueError("El presupuesto no existe.")
