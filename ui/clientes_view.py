@@ -1,123 +1,184 @@
-import customtkinter as ctk
-import tkinter.ttk as ttk
-from tkinter import messagebox
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QDialog, QLabel, QMessageBox, QFormLayout, QFrame
+from PyQt6.QtCore import Qt
 
-class ClientesView(ctk.CTkFrame):
-    def __init__(self, parent, app):
-        super().__init__(parent, corner_radius=0, fg_color="transparent")
+class NumericItem(QTableWidgetItem):
+    def __init__(self, text, val):
+        super().__init__(text)
+        self.val = val
+
+    def __lt__(self, other):
+        if isinstance(other, NumericItem):
+            return self.val < other.val
+        return super().__lt__(other)
+
+class ClientesView(QWidget):
+    def __init__(self, app):
+        super().__init__()
         self.app = app
         self.db = app.db
         
-        self.content = ctk.CTkFrame(self, fg_color="transparent")
-        self.content.pack(fill="both", expand=True, padx=20, pady=20)
-        
-        cols = [("id", "Código", 80), ("nombre", "Nombre Fiscal", 350), ("nif", "NIF", 150), ("direccion", "Dirección", 400), ("tel", "Teléfono", 150), ("email", "Email", 250)]
-        self.tree = ttk.Treeview(self.content, columns=[c[0] for c in cols], show="headings", selectmode="browse")
-        for cid, text, width in cols:
-            self.tree.heading(cid, text=text, command=lambda _c=cid, _t=text: self.app.sort_column(self.tree, _c, False, _t), anchor="w")
-            self.tree.column(cid, width=width, anchor="w")
-            
-        scroll = ttk.Scrollbar(self.content, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setSpacing(20)
 
-    def build_ribbon(self):
-        container = ctk.CTkFrame(self.app.ribbon_frame, fg_color="transparent")
-        container.pack(fill="both", expand=True)
+        ribbon = QHBoxLayout()
+        self.btn_crear = QPushButton("Crear Cliente")
+        self.btn_crear.setProperty("class", "primary")
+        self.btn_editar = QPushButton("Editar")
+        self.btn_borrar = QPushButton("Borrar")
+        self.btn_presupuesto = QPushButton("Generar Presupuesto")
         
-        grp_acciones = ctk.CTkFrame(container, fg_color="transparent")
-        grp_acciones.pack(side="left", padx=10, pady=20)
-        self.app.create_ribbon_button(grp_acciones, "Crear", self.abrir_formulario).pack(side="left", padx=5)
-        self.app.create_ribbon_button(grp_acciones, "Editar", self.editar_ui).pack(side="left", padx=5)
-        self.app.create_ribbon_button(grp_acciones, "Borrar", self.borrar_ui, text_color="#C43D3D").pack(side="left", padx=5)
-        
-        ctk.CTkFrame(container, width=1, fg_color="#AEC9E4").pack(side="left", fill="y", pady=15)
-        
-        grp_docs = ctk.CTkFrame(container, fg_color="transparent")
-        grp_docs.pack(side="left", padx=10, pady=20)
-        self.app.create_ribbon_button(grp_docs, "Crear Presupuesto", self.crear_presupuesto_desde_cliente).pack(side="left", padx=5)
-        
-        grp_buscar = ctk.CTkFrame(container, fg_color="transparent")
-        grp_buscar.pack(side="right", padx=20, pady=20)
-        self.search_entry = ctk.CTkEntry(grp_buscar, placeholder_text="Buscar cliente...", width=250, height=36, border_color="#AEC9E4", fg_color="#FFFFFF", text_color="#111827")
-        self.search_entry.pack(side="right")
-        self.search_entry.bind("<KeyRelease>", lambda e: self.cargar_datos(self.search_entry.get()))
+        self.search_entry = QLineEdit()
+        self.search_entry.setPlaceholderText("Buscar cliente...")
+        self.search_entry.setFixedWidth(300)
 
-    def cargar_datos(self, query=""):
-        for item in self.tree.get_children():
-            self.tree.delete(item)
-        for c in self.db.get_clientes(query):
-            self.tree.insert("", "end", values=(c[0], c[1].upper(), c[2], c[3], c[5] if len(c)>5 else "", c[4] if len(c)>4 else ""))
-        self.app.aplicar_estilo_rayado(self.tree)
+        ribbon.addWidget(self.btn_crear)
+        ribbon.addWidget(self.btn_editar)
+        ribbon.addWidget(self.btn_borrar)
+        
+        ribbon.addWidget(self.crear_separador())
+        
+        ribbon.addWidget(self.btn_presupuesto)
+        
+        ribbon.addStretch()
+        
+        ribbon.addWidget(self.crear_separador())
+        ribbon.addWidget(self.search_entry)
+        
+        layout.addLayout(ribbon)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["Código", "Nombre Fiscal", "NIF", "Dirección", "Teléfono", "Email"])
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSortingEnabled(True)
+        
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(0, 80)
+        self.table.setColumnWidth(2, 120)
+        self.table.setColumnWidth(4, 120)
+        self.table.setColumnWidth(5, 200)
+
+        layout.addWidget(self.table)
+
+        self.btn_crear.clicked.connect(self.abrir_formulario)
+        self.btn_editar.clicked.connect(self.editar_ui)
+        self.btn_borrar.clicked.connect(self.borrar_ui)
+        self.btn_presupuesto.clicked.connect(self.crear_presupuesto)
+        self.search_entry.textChanged.connect(self.cargar_datos)
+        self.table.itemSelectionChanged.connect(self.toggle_buttons)
+        
+        self.toggle_buttons()
+
+    def crear_separador(self):
+        sep = QFrame()
+        sep.setFixedWidth(1)
+        sep.setStyleSheet("background-color: #CBD5E1; margin: 4px 10px;")
+        return sep
+
+    def toggle_buttons(self):
+        has_selection = len(self.table.selectedItems()) > 0
+        self.btn_editar.setEnabled(has_selection)
+        self.btn_borrar.setEnabled(has_selection)
+        self.btn_presupuesto.setEnabled(has_selection)
+
+    def cargar_datos(self):
+        query = self.search_entry.text()
+        self.table.setSortingEnabled(False)
+        self.table.setRowCount(0)
+        for row_idx, c in enumerate(self.db.get_clientes(query)):
+            self.table.insertRow(row_idx)
+            self.table.setItem(row_idx, 0, NumericItem(str(c[0]), c[0]))
+            self.table.setItem(row_idx, 1, QTableWidgetItem(c[1].upper()))
+            self.table.setItem(row_idx, 2, QTableWidgetItem(c[2]))
+            self.table.setItem(row_idx, 3, QTableWidgetItem(c[3]))
+            self.table.setItem(row_idx, 4, QTableWidgetItem(c[5] if len(c)>5 else ""))
+            self.table.setItem(row_idx, 5, QTableWidgetItem(c[4] if len(c)>4 else ""))
+        self.table.setSortingEnabled(True)
 
     def obtener_seleccionado(self):
-        sel = self.tree.selection()
-        if not sel:
-            messagebox.showwarning("Atención", "Selecciona un cliente de la tabla.")
+        selected = self.table.selectedItems()
+        if not selected:
             return None
-        return self.tree.item(sel[0])['values']
+        row = selected[0].row()
+        return [self.table.item(row, i).text() for i in range(6)]
 
     def editar_ui(self):
         datos = self.obtener_seleccionado()
-        if datos: self.abrir_formulario(datos)
+        if datos:
+            self.abrir_formulario(datos)
 
     def borrar_ui(self):
         datos = self.obtener_seleccionado()
         if datos:
-            if messagebox.askyesno("Confirmar", f"¿Borrar al cliente {datos[1]}?"):
-                if not self.db.delete_cliente(datos[0]):
-                    messagebox.showerror("Error", "Este cliente tiene facturas o presupuestos. No se puede borrar por seguridad contable.")
-                self.cargar_datos(getattr(self, "search_entry", ctk.CTkEntry(self)).get())
+            resp = QMessageBox.question(self, "Confirmar", f"¿Borrar al cliente {datos[1]}?")
+            if resp == QMessageBox.StandardButton.Yes:
+                if not self.db.delete_cliente(int(datos[0])):
+                    QMessageBox.critical(self, "Error", "Este cliente tiene documentos asociados.")
+                self.cargar_datos()
 
-    def crear_presupuesto_desde_cliente(self):
+    def crear_presupuesto(self):
         datos = self.obtener_seleccionado()
         if not datos: return
-        self.app.show_view("presupuestos")
-        p_view = self.app.views["presupuestos"]
-        p_view.mostrar_editor()
-        
+        self.app.btn_group.button(1).setChecked(True)
+        self.app.show_view(1)
+        p_view = self.app.presupuestos_view
+        p_view.mostrar_editor_nuevo()
         target_str = f"[{datos[0]}] {datos[1]} - {datos[2]}"
-        if target_str in p_view.combo_cl.cget("values"):
-            p_view.combo_cl.set(target_str)
+        idx = p_view.combo_cl.findText(target_str)
+        if idx >= 0:
+            p_view.combo_cl.setCurrentIndex(idx)
 
     def abrir_formulario(self, datos=None):
-        modal = ctk.CTkToplevel(self.app)
-        modal.title("")
-        modal.geometry("450x380")
-        modal.transient(self.app)
-        modal.grab_set()
-        modal.configure(fg_color="#F3F4F6")
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Ficha de Cliente" if not datos else "Editar Cliente")
+        dialog.setFixedSize(500, 360)
         
-        header = ctk.CTkFrame(modal, fg_color="#1E3F66", corner_radius=0, height=40)
-        header.pack(fill="x")
-        ctk.CTkLabel(header, text="Ficha de Cliente" if not datos else "Editar Cliente", text_color="white", font=("Segoe UI", 13, "bold")).pack(pady=8)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setSpacing(15)
         
-        f = ctk.CTkFrame(modal, fg_color="transparent")
-        f.pack(fill="both", expand=True, padx=20, pady=10)
+        form_layout = QFormLayout()
+        form_layout.setSpacing(15)
         
-        def add_row(lbl, row, val=""):
-            ctk.CTkLabel(f, text=lbl, text_color="#111827", font=("Segoe UI", 12, "bold")).grid(row=row, column=0, sticky="e", padx=10, pady=10)
-            e = ctk.CTkEntry(f, width=260, border_color="#AEC9E4", height=32, fg_color="#FFFFFF", text_color="#111827")
-            e.grid(row=row, column=1, sticky="w", pady=10, padx=5)
-            if val: e.insert(0, val)
-            return e
-            
-        e_nom = add_row("Nombre Fiscal:", 0, datos[1] if datos else "")
-        e_nif = add_row("NIF / CIF:", 1, datos[2] if datos else "")
-        e_dir = add_row("Dirección:", 2, datos[3] if datos else "")
-        e_tel = add_row("Teléfono:", 3, datos[4] if datos else "")
-        e_eml = add_row("Email:", 4, datos[5] if datos else "")
+        e_nom = QLineEdit(datos[1] if datos else "")
+        e_nif = QLineEdit(datos[2] if datos else "")
+        e_dir = QLineEdit(datos[3] if datos else "")
+        e_tel = QLineEdit(datos[4] if datos else "")
+        e_eml = QLineEdit(datos[5] if datos else "")
+        
+        form_layout.addRow("Nombre Fiscal:", e_nom)
+        form_layout.addRow("NIF / CIF:", e_nif)
+        form_layout.addRow("Dirección:", e_dir)
+        form_layout.addRow("Teléfono:", e_tel)
+        form_layout.addRow("Email:", e_eml)
+        
+        layout.addLayout(form_layout)
+        layout.addStretch()
+        
+        btn_guardar = QPushButton("Guardar Datos")
+        btn_guardar.setProperty("class", "primary")
         
         def guardar():
-            if not e_nom.get().strip() or not e_nif.get().strip() or not e_dir.get().strip():
-                messagebox.showwarning("Incompleto", "Nombre, NIF y Dirección son obligatorios.", parent=modal)
+            if not e_nom.text().strip() or not e_nif.text().strip() or not e_dir.text().strip():
+                QMessageBox.warning(dialog, "Incompleto", "Nombre, NIF y Dirección son obligatorios.")
                 return
             if datos:
-                self.db.update_cliente(datos[0], e_nom.get(), e_nif.get(), e_dir.get(), e_eml.get(), e_tel.get())
+                self.db.update_cliente(int(datos[0]), e_nom.text(), e_nif.text(), e_dir.text(), e_eml.text(), e_tel.text())
             else:
-                self.db.insert_cliente(e_nom.get(), e_nif.get(), e_dir.get(), e_eml.get(), e_tel.get())
-            modal.destroy()
-            self.cargar_datos(getattr(self, "search_entry", ctk.CTkEntry(self)).get())
+                self.db.insert_cliente(e_nom.text(), e_nif.text(), e_dir.text(), e_eml.text(), e_tel.text())
+            dialog.accept()
+            self.cargar_datos()
             
-        ctk.CTkButton(modal, text="Guardar Datos", command=guardar, fg_color="#1E3F66", hover_color="#29629E", font=("Segoe UI", 12, "bold"), height=36, corner_radius=2).pack(pady=15)
+        btn_guardar.clicked.connect(guardar)
+        
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+        button_layout.addWidget(btn_guardar)
+        layout.addLayout(button_layout)
+        
+        dialog.exec()

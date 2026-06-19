@@ -1,147 +1,221 @@
-import customtkinter as ctk
-import tkinter.ttk as ttk
+import sys
 import os
 import platform
 import re
-from tkinter import messagebox
+from PyQt6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QStackedWidget, QLabel, QMessageBox, QButtonGroup
+from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import Qt
 from database.db_manager import DatabaseManager
 from ui.clientes_view import ClientesView
 from ui.presupuestos_view import PresupuestosView
 from ui.facturas_view import FacturasView
+from config import CONFIG_FILE, set_paths, get_db_path, get_pdf_path
 
-class MainWindow(ctk.CTk):
+def get_resource_path(relative_path):
+    try:
+        base_path = sys._MEIPASS
+    except Exception:
+        base_path = os.path.abspath(".")
+    return os.path.join(base_path, relative_path)
+
+class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        ctk.set_appearance_mode("Light")
+        
+        db_path = get_db_path()
+        pdf_path = get_pdf_path()
+        
+        if not db_path or not pdf_path or not os.path.exists(os.path.join(db_path, "facturacion.db")):
+            from tkinter import filedialog
+            import tkinter as tk
+            root = tk.Tk()
+            root.withdraw() 
+            
+            db_path = filedialog.askdirectory(title="1/2: Selecciona la carpeta para la Base de Datos")
+            if not db_path:
+                sys.exit()
+                
+            pdf_path = filedialog.askdirectory(title="2/2: Selecciona la carpeta para guardar los PDFs")
+            if not pdf_path:
+                sys.exit()
+                
+            set_paths(db_path, pdf_path)
+            root.destroy()
+        
         self.db = DatabaseManager()
-        self.title("OfiFactura - Lands & Properties Doana")
         
-        try:
-            if platform.system() == "Windows":
-                self.state('zoomed')
-            else:
-                self.attributes('-fullscreen', True)
-        except:
-            self.geometry("1366x768")
+        self.setWindowTitle("")
+        
+        icono_path = get_resource_path(os.path.join("assets", "icono.png"))
+        if os.path.exists(icono_path):
+            self.setWindowIcon(QIcon(icono_path))
             
-        self.configure(fg_color="#F3F4F6")
-        
-        self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(1, weight=1)
-        
-        self.ribbon_container = ctk.CTkFrame(self, height=75, corner_radius=0, fg_color="#D9E8F5", border_color="#AEC9E4", border_width=1)
-        self.ribbon_container.grid(row=0, column=0, columnspan=2, sticky="ew")
-        self.ribbon_container.grid_propagate(False)
-        
-        self.btn_toggle = ctk.CTkButton(self.ribbon_container, text="☰", width=40, height=40, fg_color="transparent", text_color="#1E3F66", hover_color="#CBE3F8", font=("Segoe UI", 20), command=self.toggle_sidebar)
-        self.btn_toggle.pack(side="left", padx=15)
-        
-        self.ribbon_frame = ctk.CTkFrame(self.ribbon_container, fg_color="transparent")
-        self.ribbon_frame.pack(side="left", fill="both", expand=True)
-        
-        self.sidebar = ctk.CTkFrame(self, width=200, corner_radius=0, fg_color="#FFFFFF", border_color="#D1D5DB", border_width=1)
-        self.sidebar.grid(row=1, column=0, sticky="nsew")
-        self.sidebar.grid_rowconfigure(5, weight=1)
-        
-        btn_kws = {"fg_color": "transparent", "text_color": "#1E3F66", "hover_color": "#E3EDF7", "font": ("Segoe UI", 14, "bold"), "anchor": "w", "height": 45}
-        
-        ctk.CTkFrame(self.sidebar, fg_color="transparent", height=15).pack(pady=5)
-        
-        self.btn_cl = ctk.CTkButton(self.sidebar, text="  Clientes", command=lambda: self.show_view("clientes"), **btn_kws)
-        self.btn_cl.pack(fill="x", padx=10, pady=5)
-        self.btn_pr = ctk.CTkButton(self.sidebar, text="  Presupuestos", command=lambda: self.show_view("presupuestos"), **btn_kws)
-        self.btn_pr.pack(fill="x", padx=10, pady=5)
-        self.btn_fc = ctk.CTkButton(self.sidebar, text="  Facturas", command=lambda: self.show_view("facturas"), **btn_kws)
-        self.btn_fc.pack(fill="x", padx=10, pady=5)
-        
-        self.main_container = ctk.CTkFrame(self, corner_radius=0, fg_color="#F3F4F6")
-        self.main_container.grid(row=1, column=1, sticky="nsew")
-        self.main_container.grid_rowconfigure(0, weight=1)
-        self.main_container.grid_columnconfigure(0, weight=1)
-        
-        self.setup_ttk_style()
-        
-        self.views = {
-            "clientes": ClientesView(self.main_container, self),
-            "presupuestos": PresupuestosView(self.main_container, self),
-            "facturas": FacturasView(self.main_container, self)
-        }
-        
-        self.show_view("clientes")
+        self.setMinimumSize(1200, 800)
 
-    def toggle_sidebar(self):
-        if self.sidebar.winfo_viewable():
-            self.sidebar.grid_remove()
-        else:
-            self.sidebar.grid()
-
-    def setup_ttk_style(self):
-        style = ttk.Style()
-        style.theme_use("clam")
-        style.configure("Treeview", background="#FFFFFF", fieldbackground="#FFFFFF", foreground="#111827", rowheight=30, font=("Segoe UI", 10), bordercolor="#AEC9E4", borderwidth=1)
-        style.configure("Treeview.Heading", background="#D2E1F0", foreground="#1E3F66", font=("Segoe UI", 10, "bold"), bordercolor="#AEC9E4", relief="solid", borderwidth=1)
-        style.map("Treeview.Heading", background=[('active', '#CBE3F8')])
-        style.map("Treeview", background=[('selected', '#29629E')], foreground=[('selected', '#FFFFFF')])
-
-    def create_ribbon_button(self, parent, text, command, fg_color="#FFFFFF", text_color="#1E3F66"):
-        return ctk.CTkButton(parent, text=text, command=command, fg_color=fg_color, text_color=text_color, hover_color="#F3F4F6", border_color="#AEC9E4", border_width=1, corner_radius=2, font=("Segoe UI", 12, "bold"), height=36)
-
-    def show_view(self, view_name):
-        self.btn_cl.configure(fg_color="#D9E8F5" if view_name == "clientes" else "transparent")
-        self.btn_pr.configure(fg_color="#D9E8F5" if view_name == "presupuestos" else "transparent")
-        self.btn_fc.configure(fg_color="#D9E8F5" if view_name == "facturas" else "transparent")
-        
-        for view in self.views.values():
-            view.grid_remove()
+        self.setStyleSheet("""
+            QMainWindow { background-color: #F1F5F9; }
+            QWidget { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #0F172A; }
             
-        for widget in self.ribbon_frame.winfo_children():
-            widget.destroy()
-        
-        target = self.views[view_name]
-        target.grid(row=0, column=0, sticky="nsew")
-        target.build_ribbon()
-        if hasattr(target, "cargar_datos"):
-            target.cargar_datos()
+            QWidget#sidebar { background-color: #1E293B; border-right: 1px solid #0F172A; }
+            QPushButton.nav_button {
+                background-color: transparent;
+                color: #94A3B8;
+                text-align: left;
+                padding: 15px 20px;
+                font-size: 14px;
+                font-weight: 600;
+                border: none;
+            }
+            QPushButton.nav_button:hover { background-color: #334155; color: #F8FAFC; }
+            QPushButton.nav_button:checked { 
+                background-color: #0F172A; 
+                color: #38BDF8; 
+                border-left: 4px solid #38BDF8; 
+            }
 
-    def sort_column(self, tree, col, reverse, col_text):
-        for cid in tree['columns']:
-            current_text = tree.heading(cid)['text']
-            clean_text = current_text.replace(" ▲", "").replace(" ▼", "")
-            tree.heading(cid, text=clean_text)
-
-        l = [(tree.set(k, col), k) for k in tree.get_children('')]
-        try:
-            l.sort(key=lambda t: float(t[0].replace(' €', '').replace('.', '').replace(',', '.')), reverse=reverse)
-        except ValueError:
-            l.sort(key=lambda t: t[0].lower(), reverse=reverse)
+            QPushButton {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 4px;
+                padding: 6px 14px;
+                font-weight: 600;
+                color: #334155;
+            }
+            QPushButton:hover { background-color: #F8FAFC; border-color: #94A3B8; }
+            QPushButton:pressed { background-color: #E2E8F0; }
+            QPushButton:disabled { background-color: #F1F5F9; color: #94A3B8; border-color: #E2E8F0; }
             
-        for index, (val, k) in enumerate(l):
-            tree.move(k, '', index)
+            QPushButton.primary { background-color: #2563EB; color: white; border: none; }
+            QPushButton.primary:hover { background-color: #1D4ED8; }
+            QPushButton.primary:disabled { background-color: #93C5FD; color: #F0F9FF; }
             
-        self.aplicar_estilo_rayado(tree)
+            QPushButton.danger { color: #DC2626; background-color: #FFFFFF; border: 1px solid #CBD5E1; }
+            QPushButton.danger:hover { background-color: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
+            QPushButton.danger:disabled { background-color: #FFFFFF; color: #FCA5A5; border-color: #F1F5F9; }
 
-        arrow = " ▼" if reverse else " ▲"
-        tree.heading(col, text=col_text + arrow, command=lambda: self.sort_column(tree, col, not reverse, col_text))
+            QTableWidget {
+                background-color: #FFFFFF;
+                alternate-background-color: #F8FAFC;
+                gridline-color: #E2E8F0;
+                selection-background-color: #E0F2FE;
+                selection-color: #0369A1;
+                border: 1px solid #CBD5E1;
+                border-radius: 4px;
+                outline: none;
+            }
+            QHeaderView::section {
+                background-color: #F1F5F9;
+                border: none;
+                border-right: 1px solid #E2E8F0;
+                border-bottom: 2px solid #CBD5E1;
+                padding: 6px;
+                font-weight: bold;
+                color: #475569;
+            }
+            QHeaderView::section:last { border-right: none; }
 
-    def aplicar_estilo_rayado(self, tree):
-        tree.tag_configure('oddrow', background='#F8FAFC')
-        tree.tag_configure('evenrow', background='#FFFFFF')
-        for index, item in enumerate(tree.get_children()):
-            tag = 'evenrow' if index % 2 == 0 else 'oddrow'
-            tree.item(item, tags=(tag,))
+            QLineEdit, QTextEdit {
+                padding: 4px 8px;
+                min-height: 22px;
+                border: 1px solid #CBD5E1;
+                border-radius: 4px;
+                background-color: #FFFFFF;
+                color: #0F172A;
+            }
+            QLineEdit:focus, QTextEdit:focus { 
+                border: 1px solid #38BDF8; 
+                background-color: #F0F9FF;
+            }
+
+            QComboBox {
+                padding: 4px 8px;
+                min-height: 22px;
+                border: 1px solid #CBD5E1;
+                border-radius: 4px;
+                background-color: #FFFFFF;
+                color: #0F172A;
+            }
+            QComboBox:focus { 
+                border: 1px solid #38BDF8; 
+                background-color: #F0F9FF;
+            }
+            
+            QComboBox QAbstractItemView {
+                background-color: #FFFFFF;
+                color: #0F172A;
+                border: 1px solid #CBD5E1;
+                selection-background-color: #E0F2FE;
+                selection-color: #0369A1;
+                outline: none;
+            }
+            
+            QDialog { background-color: #FFFFFF; }
+            QDialog QLabel { color: #334155; font-weight: 600; }
+        """)
+
+        main_widget = QWidget()
+        self.setCentralWidget(main_widget)
+        main_layout = QHBoxLayout(main_widget)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+
+        self.sidebar = QWidget()
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(220)
+        sidebar_layout = QVBoxLayout(self.sidebar)
+        sidebar_layout.setContentsMargins(0, 20, 0, 20)
+        sidebar_layout.setSpacing(0)
+
+        self.btn_group = QButtonGroup(self)
+        self.btn_cl = QPushButton("Clientes")
+        self.btn_pr = QPushButton("Presupuestos")
+        self.btn_fc = QPushButton("Facturas")
+
+        for i, btn in enumerate([self.btn_cl, self.btn_pr, self.btn_fc]):
+            btn.setCheckable(True)
+            btn.setProperty("class", "nav_button")
+            self.btn_group.addButton(btn, i)
+            sidebar_layout.addWidget(btn)
+
+        sidebar_layout.addStretch()
+        main_layout.addWidget(self.sidebar)
+
+        self.stacked_widget = QStackedWidget()
+        main_layout.addWidget(self.stacked_widget, 1)
+
+        self.clientes_view = ClientesView(self)
+        self.presupuestos_view = PresupuestosView(self)
+        self.facturas_view = FacturasView(self)
+
+        self.stacked_widget.addWidget(self.clientes_view)
+        self.stacked_widget.addWidget(self.presupuestos_view)
+        self.stacked_widget.addWidget(self.facturas_view)
+
+        self.btn_group.idClicked.connect(self.show_view)
+        self.btn_cl.setChecked(True)
+        self.show_view(0)
+
+    def show_view(self, index):
+        self.stacked_widget.setCurrentIndex(index)
+        current_view = self.stacked_widget.currentWidget()
+        if hasattr(current_view, 'cargar_datos'):
+            current_view.cargar_datos()
 
     def abrir_archivo_pdf(self, ruta):
         try:
-            if platform.system() == "Windows":
-                os.startfile(ruta)
+            pdf_folder = get_pdf_path()
+            if pdf_folder:
+                ruta_completa = os.path.join(pdf_folder, os.path.basename(ruta))
+                if platform.system() == "Windows":
+                    os.startfile(ruta_completa)
         except Exception as e:
-            messagebox.showerror("Error", f"No se pudo abrir el archivo:\n{e}")
+            QMessageBox.critical(self, "Error", f"No se pudo abrir el archivo:\n{e}")
 
     def nombre_archivo_documento(self, tipo_doc, num_doc, nombre_cliente):
         prefijo = "Presupuesto" if tipo_doc == "PRESUPUESTO" else "Factura"
-        numero_limpio = re.sub(r'[<>:"/\\|?*]', "_", num_doc).strip()
-        cliente_limpio = re.sub(r'[<>:"/\\|?* ]', "_", nombre_cliente).strip()
-        return f"documentos/{prefijo}_{numero_limpio}_{cliente_limpio}.pdf"
+        numero_limpio = re.sub(r'[<>:"/\\|?*]', "_", str(num_doc)).strip()
+        cliente_limpio = re.sub(r'[<>:"/\\|?* ]', "_", str(nombre_cliente)).strip()
+        return f"{prefijo}_{numero_limpio}_{cliente_limpio}.pdf"
 
     def get_formato_clientes_combo(self):
         clientes = self.db.get_clientes()

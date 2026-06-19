@@ -2,8 +2,11 @@ import sqlite3
 import os
 
 class DatabaseManager:
-    def __init__(self, db_name="facturacion.db"):
-        self.db_path = os.path.join(os.path.dirname(__file__), db_name)
+    def __init__(self):
+        from config import get_db_path
+        path = get_db_path() or os.path.join(os.path.expanduser("~"), "Documents", "OfiFactura")
+        os.makedirs(path, exist_ok=True)
+        self.db_path = os.path.join(path, "facturacion.db")
         self.setup_database()
 
     def get_connection(self):
