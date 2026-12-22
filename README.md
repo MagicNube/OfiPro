@@ -57,6 +57,21 @@ Para facturas ya emitidas, utiliza una factura rectificativa cuando proceda
 y se archivan los PDF anteriores identificados antes de guardarlos de nuevo.
 Si únicamente cambian datos no económicos, se conservan los importes históricos.
 
+## Numeración y descripciones
+
+Al crear un presupuesto o factura (también al convertir un presupuesto),
+se propone el número siguiente de su serie, a partir de los números guardados.
+Se conserva el formato y los ceros iniciales (por ejemplo, F-009 → F-010).
+Las dos clases de documento llevan secuencias independientes; el número
+sugerido se puede cambiar antes de guardar. Para empezar una serie anual
+diferente, introduce su primer número manualmente. El historial de numeración
+evita sugerir automáticamente números eliminados desde esta versión.
+Los documentos anteriores no se renumeran.
+
+El campo de descripción admite varios párrafos, en filas más altas.
+Pulsa **Ampliar…** para editar el texto en una ventana grande, y confirma
+con Aceptar o descarta los cambios con Cancelar.
+
 ## Pruebas
 
 ```powershell

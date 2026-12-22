@@ -1,7 +1,8 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QComboBox, QStackedWidget, QMessageBox, QDialog, QLabel, QTextEdit, QFrame, QDateEdit
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QComboBox, QStackedWidget, QMessageBox, QDialog, QLabel, QFrame, QDateEdit
 from PyQt6.QtCore import Qt, QDate
 from datetime import datetime
 from decimal import Decimal
+from ui.description_editor import DescriptionCell
 from money import decimal_value, line_amount, totals, stored_tax
 from config import get_pdf_path
 from pdf.regeneration import archive_invoice_pdfs
@@ -144,7 +145,8 @@ class FacturasView(QWidget):
         self.combo_cl = QComboBox()
         self.combo_cl.setMinimumWidth(350)
         self.entry_doc = QLineEdit()
-        self.entry_doc.setMaximumWidth(150)
+        self.entry_doc.setToolTip("Número sugerido automáticamente. Puedes cambiarlo al crear el documento.")
+        self.entry_doc.setMaximumWidth(180)
         self.fecha_edit = QDateEdit(QDate.currentDate())
         self.fecha_edit.setDisplayFormat("dd/MM/yyyy")
         self.fecha_edit.setCalendarPopup(True)
@@ -179,10 +181,10 @@ class FacturasView(QWidget):
         layout.addLayout(toolbar_lineas)
         
         self.lines_table = QTableWidget(0, 5)
-        self.lines_table.setHorizontalHeaderLabels(["Descripción (Admite varios párrafos)", "Cantidad", "Precio U.", "Dto %", "Importe"])
+        self.lines_table.setHorizontalHeaderLabels(["Descripción", "Cantidad", "Precio U.", "Dto %", "Importe"])
         self.lines_table.setAlternatingRowColors(True)
         self.lines_table.verticalHeader().setVisible(False)
-        self.lines_table.verticalHeader().setDefaultSectionSize(70)
+        self.lines_table.verticalHeader().setDefaultSectionSize(116)
         
         header = self.lines_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -231,7 +233,7 @@ class FacturasView(QWidget):
         self.combo_cl.clear()
         self.combo_cl.addItems(nombres_cl)
         self.lines_table.setRowCount(0)
-        self.entry_doc.clear()
+        self.entry_doc.setText(self.db.siguiente_numero("FACTURA"))
         self.combo_iva.setCurrentText("21")
         self.agregar_fila()
         self.stacked.setCurrentIndex(1)
@@ -281,8 +283,7 @@ class FacturasView(QWidget):
         row = self.lines_table.rowCount()
         self.lines_table.insertRow(row)
 
-        desc_edit = QTextEdit()
-        desc_edit.setStyleSheet("border: none; background-color: transparent;")
+        desc_edit = DescriptionCell()
         self.lines_table.setCellWidget(row, 0, desc_edit)
 
         cant_edit = QLineEdit()

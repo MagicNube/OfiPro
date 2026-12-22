@@ -3,6 +3,7 @@ import os
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from database.numbering import suggest_number
 
 class DatabaseManager:
     def __init__(self, directory=None, backup_directory=None):
@@ -93,6 +94,27 @@ class DatabaseManager:
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_tipo_numero
                 ON Documentos_Cabecera (tipo_documento, numero_documento)
             ''')
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS Documentos_Numeracion (
+                id INTEGER PRIMARY KEY,
+                tipo_documento TEXT NOT NULL,
+                numero_documento TEXT NOT NULL,
+                UNIQUE (tipo_documento, numero_documento)
+            )
+        """)
+        cursor.execute("""
+            INSERT OR IGNORE INTO Documentos_Numeracion (tipo_documento, numero_documento)
+            SELECT tipo_documento, numero_documento FROM Documentos_Cabecera ORDER BY id
+        """)
+        cursor.execute("""
+            CREATE TRIGGER IF NOT EXISTS recordar_numero_documento
+            AFTER INSERT ON Documentos_Cabecera
+            BEGIN
+                INSERT OR IGNORE INTO Documentos_Numeracion (tipo_documento, numero_documento)
+                VALUES (NEW.tipo_documento, NEW.numero_documento);
+            END
+        """)
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS Documentos_Lineas (
@@ -191,6 +213,12 @@ class DatabaseManager:
                          subtotal, porcentaje_iva, total, lineas, estado="Pendiente"):
         with closing(self.get_connection()) as conn, conn:
             cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            if cursor.execute("""
+                SELECT 1 FROM Documentos_Cabecera
+                WHERE tipo_documento=? AND numero_documento=?
+            """, (tipo_documento, numero_documento)).fetchone():
+                raise sqlite3.IntegrityError("Ya existe un documento con ese número.")
             cursor.execute("""
                 INSERT INTO Documentos_Cabecera
                     (tipo_documento, numero_documento, fecha, id_cliente, subtotal,
@@ -236,6 +264,14 @@ class DatabaseManager:
                 raise ValueError("La factura no existe.")
             cursor.execute("DELETE FROM Documentos_Lineas WHERE id_cabecera=?", (id_doc,))
             self._insert_lineas(cursor, id_doc, lineas)
+
+    def siguiente_numero(self, tipo_documento):
+        with closing(self.get_connection()) as conn:
+            rows = conn.execute("""
+                SELECT numero_documento FROM Documentos_Numeracion
+                WHERE tipo_documento=? ORDER BY id DESC
+            """, (tipo_documento,)).fetchall()
+        return suggest_number(row[0] for row in rows)
 
     def documento_existe(self, tipo_documento, numero_documento):
         conn = self.get_connection()

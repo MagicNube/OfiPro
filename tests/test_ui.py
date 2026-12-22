@@ -82,3 +82,60 @@ class InterfaceTests(unittest.TestCase):
                     self.assertEqual(view.fecha_edit.date(), QDate.currentDate())
                 finally:
                     window.close()
+
+
+    def test_number_suggestions_and_expanded_descriptions(self):
+        from PyQt6.QtWidgets import QDialog, QLineEdit
+        from ui.description_editor import DescriptionDialog
+        from ui.main_window import MainWindow
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch("config.CONFIG_FILE", str(root / "config.json")), \
+                 patch("ui.main_window.default_paths", return_value=(str(root / "db"), str(root / "PDFs"))):
+                window = MainWindow()
+                try:
+                    db = window.db
+                    db.insert_cliente("Cliente", "TEST", "Calle", "", "")
+                    client = db.get_clientes()[0][0]
+                    line = dict(descripcion="Servicio", cantidad=1, precio_unitario=100, importe=100)
+                    db.insert_documento("FACTURA", "F-004", "01/01/2026", client, 100, 21, 121, [line])
+                    db.insert_documento("PRESUPUESTO", "P-009", "01/01/2026", client, 100, 21, 121, [line])
+                    for view, open_editor, expected in (
+                        (window.facturas_view, window.facturas_view.mostrar_editor, "F-005"),
+                        (window.presupuestos_view, window.presupuestos_view.mostrar_editor_nuevo, "P-010"),
+                    ):
+                        open_editor()
+                        self.assertEqual(view.entry_doc.text(), expected)
+                        self.assertFalse(view.entry_doc.isReadOnly())
+                        description = view.lines_table.cellWidget(0, 0)
+                        description.setPlainText("Primera línea")
+                        self.assertGreater(view.lines_table.rowHeight(0), 70)
+
+                        def accept(dialog):
+                            self.assertEqual(dialog.editor.toPlainText(), "Primera línea")
+                            dialog.editor.setPlainText("Primera línea\nSegunda línea")
+                            return QDialog.DialogCode.Accepted
+
+                        with patch.object(DescriptionDialog, "exec", accept):
+                            description.expand_button.click()
+                        self.assertEqual(description.toPlainText(), "Primera línea\nSegunda línea")
+
+                        def reject(dialog):
+                            dialog.editor.setPlainText("Cambios descartados")
+                            return QDialog.DialogCode.Rejected
+
+                        with patch.object(DescriptionDialog, "exec", reject):
+                            description.expand_button.click()
+                        self.assertEqual(description.toPlainText(), "Primera línea\nSegunda línea")
+                    budget_view = window.presupuestos_view
+                    budget_view.mostrar_listado()
+                    budget_view.table.selectRow(0)
+                    def inspect_conversion(dialog):
+                        self.assertEqual(dialog.findChild(QLineEdit).text(), "F-005")
+                        return QDialog.DialogCode.Rejected
+                    with patch.object(QDialog, "exec", inspect_conversion):
+                        budget_view.convertir_ui()
+                finally:
+                    window.close()

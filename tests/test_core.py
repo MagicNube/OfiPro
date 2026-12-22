@@ -122,6 +122,36 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.actualizar_factura(self.budget(), self.client, 100, 21, 121, [self.line], "03/02/2026")
 
+    def test_numbering_uses_independent_series_and_remembers_deleted_numbers(self):
+        self.assertEqual(self.db.siguiente_numero("FACTURA"), "1")
+        self.assertEqual(self.db.siguiente_numero("PRESUPUESTO"), "1")
+        for number in ("F-2026-009", "F-2026-007"):
+            invoice = self.db.insert_documento("FACTURA", number, "01/01/2026",
+                                               self.client, 100, 21, 121, [self.line])
+        self.assertEqual(self.db.siguiente_numero("FACTURA"), "F-2026-010")
+        budget = self.db.insert_documento("PRESUPUESTO", "P-0004", "01/01/2026",
+                                         self.client, 100, 21, 121, [self.line])
+        self.assertEqual(self.db.siguiente_numero("PRESUPUESTO"), "P-0005")
+        converted = self.db.convertir_presupuesto_a_factura(budget, "F-2026-010", "02/01/2026", [self.line])
+        self.db.eliminar_documento(converted)
+        self.assertEqual(self.db.siguiente_numero("FACTURA"), "F-2026-011")
+        self.assertEqual(DatabaseManager(self.path).siguiente_numero("FACTURA"), "F-2026-011")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.insert_documento("FACTURA", "F-2026-011", "01/01/2026",
+                                     self.client, 100, 21, 121, [dict(self.line, descripcion=None)])
+        self.assertEqual(self.db.siguiente_numero("FACTURA"), "F-2026-011")
+
+    def test_numbering_migrates_existing_database_without_changing_documents(self):
+        invoice = self.db.insert_documento("FACTURA", "0042/2026", "01/01/2026",
+                                           self.client, 100, 21, 121, [self.line])
+        before = self.db.get_presupuesto_completo(invoice)
+        with closing(self.db.get_connection()) as conn, conn:
+            conn.execute("DROP TRIGGER recordar_numero_documento")
+            conn.execute("DROP TABLE Documentos_Numeracion")
+        migrated = DatabaseManager(self.path)
+        self.assertEqual(migrated.get_presupuesto_completo(invoice), before)
+        self.assertEqual(migrated.siguiente_numero("FACTURA"), "0043/2026")
+
     def test_backup(self):
         self.budget()
         backup = self.db.backup()
