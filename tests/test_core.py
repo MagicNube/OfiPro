@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from decimal import Decimal
@@ -97,7 +98,7 @@ class DatabaseTests(unittest.TestCase):
     def test_backup(self):
         self.budget()
         backup = self.db.backup()
-        with sqlite3.connect(backup) as conn:
+        with closing(sqlite3.connect(backup)) as conn:
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM Documentos_Cabecera").fetchone()[0], 1)
         with patch("config.get_db_path", return_value=self.path):

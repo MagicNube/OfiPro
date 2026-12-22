@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,7 +50,7 @@ class StorageTests(unittest.TestCase):
 
     def test_reject_unrelated_database(self):
         path = self.root / "other.db"
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("CREATE TABLE unrelated (id INTEGER)")
         with self.assertRaises(ValueError):
             validate_database(path)
