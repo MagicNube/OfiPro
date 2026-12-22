@@ -16,20 +16,25 @@ class SettingsView(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
+        self.setObjectName("settingsPage")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
+        scroll.setObjectName("settingsScroll")
+        scroll.viewport().setObjectName("settingsViewport")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         outer.addWidget(scroll)
 
         content = QWidget()
+        content.setObjectName("settingsContent")
+        content.setAutoFillBackground(True)
         scroll.setWidget(content)
         layout = QVBoxLayout(content)
         layout.setContentsMargins(30, 26, 30, 30)
         layout.setSpacing(18)
         title = QLabel("Configuración")
-        title.setStyleSheet("font-size: 24px; font-weight: 700;")
+        title.setStyleSheet("font-size: 24px; font-weight: 700; color: #0F172A;")
         layout.addWidget(title)
         layout.addWidget(self.muted("Elige dónde se guardan tus documentos y sus copias."))
 
@@ -82,7 +87,10 @@ class SettingsView(QWidget):
         self.setStyleSheet("""
             QFrame#settingsCard { background-color: white; border: 1px solid #E2E8F0;
                                   border-radius: 8px; }
-            QScrollArea { background-color: #F1F5F9; }
+            QWidget#settingsPage, QScrollArea#settingsScroll,
+            QWidget#settingsViewport, QWidget#settingsContent {
+                background-color: #F1F5F9;
+            }
         """)
         self.cargar_datos()
 
@@ -95,7 +103,7 @@ class SettingsView(QWidget):
     @staticmethod
     def muted(text):
         label = QLabel(text)
-        label.setStyleSheet("color: #64748B;")
+        label.setStyleSheet("color: #475569;")
         label.setWordWrap(True)
         return label
 

@@ -59,13 +59,13 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(960, 600)
 
         self.setStyleSheet("""
-            QMainWindow { background-color: #F1F5F9; }
+            QMainWindow, QWidget#mainContent, QStackedWidget#mainStack { background-color: #F1F5F9; }
             QWidget { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #0F172A; }
             
             QWidget#sidebar { background-color: #1E293B; border-right: 1px solid #0F172A; }
             QPushButton.nav_button {
                 background-color: transparent;
-                color: #94A3B8;
+                color: #CBD5E1;
                 text-align: left;
                 padding: 15px 20px;
                 font-size: 14px;
@@ -89,15 +89,15 @@ class MainWindow(QMainWindow):
             }
             QPushButton:hover { background-color: #F8FAFC; border-color: #94A3B8; }
             QPushButton:pressed { background-color: #E2E8F0; }
-            QPushButton:disabled { background-color: #F1F5F9; color: #94A3B8; border-color: #E2E8F0; }
+            QPushButton:disabled { background-color: #F1F5F9; color: #526277; border-color: #CBD5E1; }
             
             QPushButton.primary { background-color: #2563EB; color: white; border: none; }
             QPushButton.primary:hover { background-color: #1D4ED8; }
-            QPushButton.primary:disabled { background-color: #93C5FD; color: #F0F9FF; }
+            QPushButton.primary:disabled { background-color: #E2E8F0; color: #475569; border: 1px solid #CBD5E1; }
             
             QPushButton.danger { color: #DC2626; background-color: #FFFFFF; border: 1px solid #CBD5E1; }
             QPushButton.danger:hover { background-color: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
-            QPushButton.danger:disabled { background-color: #FFFFFF; color: #FCA5A5; border-color: #F1F5F9; }
+            QPushButton.danger:disabled { background-color: #F1F5F9; color: #64748B; border-color: #CBD5E1; }
 
             QTableWidget {
                 background-color: #FFFFFF;
@@ -155,11 +155,12 @@ class MainWindow(QMainWindow):
                 outline: none;
             }
             
-            QDialog { background-color: #FFFFFF; }
+            QDialog, QMessageBox { background-color: #FFFFFF; }
             QDialog QLabel { color: #334155; font-weight: 600; }
         """)
 
         main_widget = QWidget()
+        main_widget.setObjectName("mainContent")
         self.setCentralWidget(main_widget)
         main_layout = QHBoxLayout(main_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -192,6 +193,7 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.sidebar)
 
         self.stacked_widget = QStackedWidget()
+        self.stacked_widget.setObjectName("mainStack")
         main_layout.addWidget(self.stacked_widget, 1)
 
         self.clientes_view = ClientesView(self)
