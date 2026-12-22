@@ -1,8 +1,10 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QComboBox, QStackedWidget, QMessageBox, QDialog, QLabel, QTextEdit, QFrame
-from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QComboBox, QStackedWidget, QMessageBox, QDialog, QLabel, QTextEdit, QFrame, QDateEdit
+from PyQt6.QtCore import Qt, QDate
 from datetime import datetime
 from decimal import Decimal
 from money import decimal_value, line_amount, totals, stored_tax
+from config import get_pdf_path
+from pdf.regeneration import archive_invoice_pdfs
 
 class NumericItem(QTableWidgetItem):
     def __init__(self, text, val):
@@ -20,6 +22,7 @@ class FacturasView(QWidget):
         self.app = app
         self.db = app.db
         self.dict_clientes = {}
+        self.id_edicion_actual = None
         
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(0, 0, 0, 0)
@@ -55,6 +58,7 @@ class FacturasView(QWidget):
         ribbon = QHBoxLayout()
         self.btn_crear = QPushButton("Nueva Factura")
         self.btn_crear.setProperty("class", "primary")
+        self.btn_editar = QPushButton("Editar Factura")
         self.btn_estado = QPushButton("Cambiar Estado")
         self.btn_borrar = QPushButton("Borrar")
         self.btn_pdf = QPushButton("Abrir PDF")
@@ -68,6 +72,7 @@ class FacturasView(QWidget):
         self.combo_filtro.setFixedWidth(120)
         
         ribbon.addWidget(self.btn_crear)
+        ribbon.addWidget(self.btn_editar)
         ribbon.addWidget(self.btn_estado)
         ribbon.addWidget(self.btn_borrar)
         
@@ -99,6 +104,7 @@ class FacturasView(QWidget):
         layout.addWidget(self.table)
         
         self.btn_crear.clicked.connect(self.mostrar_editor)
+        self.btn_editar.clicked.connect(self.mostrar_editor_existente)
         self.btn_borrar.clicked.connect(self.borrar_ui)
         self.btn_estado.clicked.connect(self.cambiar_estado_ui)
         self.btn_pdf.clicked.connect(self.abrir_pdf_ui)
@@ -111,6 +117,7 @@ class FacturasView(QWidget):
 
     def toggle_buttons(self):
         has_selection = len(self.table.selectedItems()) > 0
+        self.btn_editar.setEnabled(has_selection)
         self.btn_estado.setEnabled(has_selection)
         self.btn_borrar.setEnabled(has_selection)
         self.btn_pdf.setEnabled(has_selection)
@@ -138,6 +145,11 @@ class FacturasView(QWidget):
         self.combo_cl.setMinimumWidth(350)
         self.entry_doc = QLineEdit()
         self.entry_doc.setMaximumWidth(150)
+        self.fecha_edit = QDateEdit(QDate.currentDate())
+        self.fecha_edit.setDisplayFormat("dd/MM/yyyy")
+        self.fecha_edit.setCalendarPopup(True)
+        self.fecha_edit.setMinimumWidth(132)
+        self.fecha_edit.setMaximumWidth(170)
         self.combo_iva = QComboBox()
         self.combo_iva.addItems(["21", "10", "4", "0"])
         
@@ -146,11 +158,16 @@ class FacturasView(QWidget):
         cabecera.addSpacing(30)
         cabecera.addWidget(QLabel("Nº Factura:"))
         cabecera.addWidget(self.entry_doc)
-        cabecera.addSpacing(20)
-        cabecera.addWidget(QLabel("% IVA:"))
-        cabecera.addWidget(self.combo_iva)
         cabecera.addStretch()
         layout.addLayout(cabecera)
+        datos_documento = QHBoxLayout()
+        datos_documento.addWidget(QLabel("Fecha:"))
+        datos_documento.addWidget(self.fecha_edit)
+        datos_documento.addSpacing(20)
+        datos_documento.addWidget(QLabel("% IVA:"))
+        datos_documento.addWidget(self.combo_iva)
+        datos_documento.addStretch()
+        layout.addLayout(datos_documento)
         
         toolbar_lineas = QHBoxLayout()
         self.btn_add_linea = QPushButton("+ Añadir Línea")
@@ -200,10 +217,16 @@ class FacturasView(QWidget):
         self.table.setSortingEnabled(True)
 
     def mostrar_listado(self):
+        self.id_edicion_actual = None
         self.stacked.setCurrentIndex(0)
         self.cargar_datos()
 
     def mostrar_editor(self):
+        self.id_edicion_actual = None
+        self.entry_doc.setReadOnly(False)
+        self.fecha_edit.setDate(QDate.currentDate())
+        self.combo_iva.clear()
+        self.combo_iva.addItems(["21", "10", "4", "0"])
         nombres_cl, self.dict_clientes = self.app.get_formato_clientes_combo()
         self.combo_cl.clear()
         self.combo_cl.addItems(nombres_cl)
@@ -211,6 +234,47 @@ class FacturasView(QWidget):
         self.entry_doc.clear()
         self.combo_iva.setCurrentText("21")
         self.agregar_fila()
+        self.stacked.setCurrentIndex(1)
+
+    @staticmethod
+    def _decimal_text(value):
+        return format(Decimal(str(value)).normalize(), "f").replace(".", ",")
+
+    def mostrar_editor_existente(self):
+        datos = self.obtener_seleccionado()
+        if not datos:
+            return
+        cab, lineas, cliente = self.db.get_presupuesto_completo(int(datos[0]))
+        if not cab or cab[1] != "FACTURA" or not cliente:
+            QMessageBox.warning(self, "Error", "No se encuentra la factura o su cliente.")
+            return
+        fecha = QDate.fromString(cab[3], "dd/MM/yyyy")
+        if not fecha.isValid():
+            QMessageBox.warning(self, "Fecha incorrecta", "Revisa la fecha antes de guardar.")
+            fecha = QDate.currentDate()
+        nombres, self.dict_clientes = self.app.get_formato_clientes_combo()
+        self.combo_cl.clear()
+        self.combo_cl.addItems(nombres)
+        self.combo_cl.setCurrentText(next(nombre for nombre, c in self.dict_clientes.items()
+                                         if c["id"] == cliente[0]))
+        self.id_edicion_actual = cab[0]
+        self.entry_doc.setText(cab[2])
+        self.entry_doc.setReadOnly(True)
+        self.fecha_edit.setDate(fecha)
+        self.combo_iva.clear()
+        self.combo_iva.addItems(["21", "10", "4", "0"])
+        iva = self._decimal_text(cab[6])
+        if self.combo_iva.findText(iva) < 0:
+            self.combo_iva.addItem(iva)
+        self.combo_iva.setCurrentText(iva)
+        self.lines_table.setRowCount(0)
+        for linea in lineas:
+            self.agregar_fila()
+            row = self.lines_table.rowCount() - 1
+            self.lines_table.cellWidget(row, 0).setPlainText(linea[2])
+            for col, value in ((1, linea[3]), (2, linea[4]), (3, linea[6] or 0)):
+                self.lines_table.cellWidget(row, col).setText(self._decimal_text(value))
+            self.lines_table.cellWidget(row, 4).setText(self.format_currency(linea[5]))
         self.stacked.setCurrentIndex(1)
 
     def agregar_fila(self):
@@ -267,7 +331,7 @@ class FacturasView(QWidget):
             QMessageBox.warning(self, "Atención", "El número de factura es obligatorio.")
             return
             
-        if self.db.documento_existe("FACTURA", num):
+        if self.id_edicion_actual is None and self.db.documento_existe("FACTURA", num):
             QMessageBox.critical(self, "Error", "Ya existe una factura con ese número.")
             return
             
@@ -312,17 +376,56 @@ class FacturasView(QWidget):
         # 3. Guardado
         iva = decimal_value(self.combo_iva.currentText())
         cuota, tot = totals(subt, iva)
-        f_act = datetime.now().strftime("%d/%m/%Y")
+        f_act = self.fecha_edit.date().toString("dd/MM/yyyy")
         
+        legacy = None
         try:
-            doc_id = self.db.insert_documento("FACTURA", num, f_act, c_db["id"], subt, iva, tot, l_db)
+            if self.id_edicion_actual is None:
+                doc_id = self.db.insert_documento("FACTURA", num, f_act, c_db["id"], subt, iva, tot, l_db)
+            else:
+                doc_id = self.id_edicion_actual
+                cab, anteriores, _ = self.db.get_presupuesto_completo(doc_id)
+                if not cab or cab[1] != "FACTURA":
+                    raise ValueError("La factura no existe.")
+                num = cab[2]
+                # Keep historical rounding if the economic fields did not change.
+                if (iva == Decimal(str(cab[6])) and len(anteriores) == len(l_db)
+                        and all(
+                            (linea["cantidad"], linea["precio_unitario"], linea["descuento"])
+                            == tuple(Decimal(str(v)) for v in (ant[3], ant[4], ant[6] or 0))
+                            for linea, ant in zip(l_db, anteriores)
+                        )):
+                    subt, tot = Decimal(str(cab[5])), Decimal(str(cab[7]))
+                    cuota = stored_tax(subt, tot)
+                    for linea, item, anterior in zip(l_db, items, anteriores):
+                        linea["importe"] = Decimal(str(anterior[5]))
+                        item["importe"] = self.format_number(anterior[5])
+                if QMessageBox.question(
+                    self, "Confirmar edición",
+                    "Confirma que esta factura todavía no ha sido emitida. "
+                    "Si ya fue emitida, utiliza una factura rectificativa cuando proceda.\n\n"
+                    "Se conservará el número y se guardará una copia de la base de datos "
+                    "y de los PDF anteriores identificados. ¿Continuar?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                ) != QMessageBox.StandardButton.Yes:
+                    return
+                self.db.backup()
+                legacy = archive_invoice_pdfs(self.db, doc_id, get_pdf_path())
+                self.db.actualizar_factura(doc_id, c_db["id"], subt, iva, tot, l_db, f_act)
         except Exception as e:
             QMessageBox.critical(self, "Error de Sistema", str(e))
             return
 
-        self.app.exportar_pdf("FACTURA", num, f_act, c_db, items, subt, iva, cuota, tot, doc_id)
+        generated = self.app.exportar_pdf("FACTURA", num, f_act, c_db, items, subt, iva, cuota, tot, doc_id)
+        if generated and legacy is not None:
+            try:
+                legacy.unlink()
+            except OSError as e:
+                QMessageBox.warning(self, "PDF anterior", f"El PDF anterior está archivado, "
+                                    f"pero no se pudo retirar de la carpeta principal.\n{e}")
         self.mostrar_listado()
-        
+
     def obtener_seleccionado(self):
         sel = self.table.selectedItems()
         if not sel: return None

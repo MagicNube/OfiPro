@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from database.db_manager import DatabaseManager
-from pdf.regeneration import document_filename, list_documents, regenerate_all
+from pdf.regeneration import document_filename, list_documents, regenerate_all, archive_invoice_pdfs
 
 
 class BatchRegenerationTests(unittest.TestCase):
@@ -72,3 +72,17 @@ class BatchRegenerationTests(unittest.TestCase):
         self.assertEqual(result.completed, 4)
         self.assertEqual(result.ambiguous, 2)
         self.assertEqual(path.read_bytes(), b"ambiguous")
+
+
+    def test_archive_invoice_only_copies_identified_files(self):
+        legacy = self.folder / document_filename("FACTURA", "F1", "CLIENTE")
+        stable = self.folder / document_filename("FACTURA", "F1", "CLIENTE", self.invoice)
+        for path in (legacy, stable, self.folder / "other.pdf"):
+            path.write_bytes(path.name.encode())
+        self.assertEqual(archive_invoice_pdfs(self.db, self.invoice, self.folder), legacy)
+        copies = list((self.folder / "PDFs_anteriores").glob("*/*.pdf"))
+        self.assertEqual({p.name for p in copies}, {legacy.name, stable.name})
+        for copy in copies:
+            self.assertEqual(copy.read_bytes(), (self.folder / copy.name).read_bytes())
+        with self.assertRaises(FileNotFoundError):
+            archive_invoice_pdfs(self.db, self.invoice, self.folder / "missing")

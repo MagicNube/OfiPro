@@ -46,6 +46,17 @@ Los PDF nuevos y regenerados incluyen el ID interno en el nombre para evitar
 colisiones; Abrir PDF sigue buscando también el nombre antiguo.
 Si falla la exportación, el registro permanece guardado y se puede regenerar.
 
+## Editar facturas
+
+Selecciona una factura y pulsa **Editar Factura**. Puedes cambiar el cliente,
+la fecha, el IVA y las líneas. El número, el estado y la relación con el
+presupuesto se mantienen; el estado se cambia con su botón específico.
+Antes de guardar se pide confirmar que la factura no ha sido emitida.
+Para facturas ya emitidas, utiliza una factura rectificativa cuando proceda
+(este programa aún no dispone de ese flujo). Se crea una copia de la base
+y se archivan los PDF anteriores identificados antes de guardarlos de nuevo.
+Si únicamente cambian datos no económicos, se conservan los importes históricos.
+
 ## Pruebas
 
 ```powershell

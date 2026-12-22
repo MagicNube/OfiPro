@@ -221,6 +221,22 @@ class DatabaseManager:
             cursor.execute("DELETE FROM Documentos_Lineas WHERE id_cabecera=?", (id_doc,))
             self._insert_lineas(cursor, id_doc, lineas)
 
+    def actualizar_factura(self, id_doc, id_cliente, subtotal, porcentaje_iva,
+                           total, lineas, fecha):
+        fecha = datetime.strptime(fecha, "%d/%m/%Y").strftime("%d/%m/%Y")
+        with closing(self.get_connection()) as conn, conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE Documentos_Cabecera
+                SET id_cliente=?, subtotal=?, porcentaje_iva=?, total=?, fecha=?
+                WHERE id=? AND tipo_documento='FACTURA'
+            """, (id_cliente, float(subtotal), float(porcentaje_iva),
+                  float(total), fecha, id_doc))
+            if cursor.rowcount != 1:
+                raise ValueError("La factura no existe.")
+            cursor.execute("DELETE FROM Documentos_Lineas WHERE id_cabecera=?", (id_doc,))
+            self._insert_lineas(cursor, id_doc, lineas)
+
     def documento_existe(self, tipo_documento, numero_documento):
         conn = self.get_connection()
         cursor = conn.cursor()

@@ -95,6 +95,33 @@ class DatabaseTests(unittest.TestCase):
         self.assertIsNone(self.db.get_presupuesto_completo(doc)[0][9])
         self.assertEqual(len(self.db.get_documentos_lista("FACTURA")), 1)
 
+    def test_invoice_update_keeps_number_state_and_budget_link(self):
+        budget = self.budget()
+        invoice = self.db.convertir_presupuesto_a_factura(budget, "F1", "02/01/2026", [self.line])
+        self.db.actualizar_estado_general(invoice, "Resuelto")
+        self.db.insert_cliente("Otro cliente", "OTHER", "Calle", "", "")
+        other = next(c[0] for c in self.db.get_clientes() if c[1] == "Otro cliente")
+        original_link = self.db.get_presupuesto_completo(budget)[0][9]
+        line = dict(self.line, descripcion="Nuevo servicio", cantidad=2, importe=200)
+        self.db.actualizar_factura(invoice, other, 200, 10, 220, [line], "03/02/2026")
+        header, lines, client = self.db.get_presupuesto_completo(invoice)
+        self.assertEqual(header[:9], (invoice, "FACTURA", "F1", "03/02/2026", other, 200, 10, 220, "Resuelto"))
+        self.assertEqual(lines[0][2], "Nuevo servicio")
+        self.assertEqual(client[0], other)
+        self.assertEqual(self.db.get_presupuesto_completo(budget)[0][9], original_link)
+
+    def test_invoice_update_rolls_back_and_rejects_budgets(self):
+        invoice = self.db.insert_documento("FACTURA", "F1", "01/01/2026", self.client, 100, 21, 121, [self.line])
+        before = self.db.get_presupuesto_completo(invoice)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.actualizar_factura(invoice, self.client, 200, 21, 242,
+                                       [dict(self.line, descripcion=None)], "03/02/2026")
+        self.assertEqual(self.db.get_presupuesto_completo(invoice), before)
+        with self.assertRaises(ValueError):
+            self.db.actualizar_factura(invoice, self.client, 100, 21, 121, [self.line], "31/02/2026")
+        with self.assertRaises(ValueError):
+            self.db.actualizar_factura(self.budget(), self.client, 100, 21, 121, [self.line], "03/02/2026")
+
     def test_backup(self):
         self.budget()
         backup = self.db.backup()

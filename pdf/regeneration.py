@@ -25,6 +25,32 @@ def list_documents(db):
             for row in db.get_documentos_lista(tipo)]
 
 
+def archive_invoice_pdfs(db, doc_id, directory):
+    if not directory or not Path(directory).is_dir():
+        raise FileNotFoundError("La carpeta PDF configurada no está disponible.")
+    folder = Path(directory)
+    documents = list_documents(db)
+    row = next((row for tipo, row in documents if tipo == "FACTURA" and row[0] == doc_id), None)
+    if row is None:
+        raise ValueError("La factura no existe.")
+    canonical = folder / document_filename("FACTURA", row[1], row[2], row[0])
+    legacy = folder / document_filename("FACTURA", row[1], row[2].upper())
+    key = os.path.normcase(legacy.name)
+    legacy_count = sum(os.path.normcase(document_filename(tipo, item[1], item[2].upper())) == key
+                       for tipo, item in documents)
+    stable_names = {os.path.normcase(document_filename(tipo, item[1], item[2], item[0]))
+                    for tipo, item in documents}
+    safe_legacy = legacy if legacy.is_file() and legacy_count == 1 and key not in stable_names else None
+    originals = [path for path in (canonical, safe_legacy) if path is not None and path.is_file()]
+    if originals:
+        root = folder / "PDFs_anteriores"
+        root.mkdir(exist_ok=True)
+        archive = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y-%m-%d_%H-%M-%S_"), dir=root))
+        for path in originals:
+            shutil.copy2(path, archive / path.name)
+    return safe_legacy
+
+
 def _format_number(value):
     return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 

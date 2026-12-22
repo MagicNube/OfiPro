@@ -247,9 +247,11 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.warning(self, "PDF no generado",
                 f"El documento está guardado en la base de datos, pero el PDF no se pudo "
-                f"generar. Puedes usar Regenerar PDF desde el listado.\n{e}")
-            return
+                f"generar. Si existe un PDF anterior, puede estar desactualizado. "
+                f"Puedes usar Regenerar PDF desde el listado.\n{e}")
+            return False
         self.abrir_archivo_pdf(archivo)
+        return True
 
     def abrir_pdf_documento(self, tipo, num, cliente, doc_id):
         archivo = self.nombre_archivo_documento(tipo, num, cliente, doc_id)
