@@ -5,18 +5,19 @@ from datetime import datetime
 from pathlib import Path
 
 class DatabaseManager:
-    def __init__(self, directory=None):
+    def __init__(self, directory=None, backup_directory=None):
         from config import get_db_path
         path = directory or get_db_path() or os.path.join(os.path.expanduser("~"), "Documents", "OfiFactura")
         os.makedirs(path, exist_ok=True)
         self.db_path = os.path.join(path, "facturacion.db")
+        self.backup_dir = Path(backup_directory) if backup_directory else Path(path) / "backups"
         if os.path.isfile(self.db_path):
             self.backup(daily=True)
         self.setup_database()
 
     def backup(self, daily=False):
-        folder = Path(self.db_path).parent / "backups"
-        folder.mkdir(exist_ok=True)
+        folder = self.backup_dir
+        folder.mkdir(parents=True, exist_ok=True)
         now = datetime.now()
         stamp = now.strftime("%Y-%m-%d" if daily else "%Y-%m-%d_%H-%M-%S-%f")
         target = folder / f"facturacion_{stamp}.db"

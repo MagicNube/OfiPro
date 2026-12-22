@@ -11,7 +11,7 @@ from ui.presupuestos_view import PresupuestosView
 from ui.facturas_view import FacturasView
 from ui.settings_view import SettingsView
 from storage import DB_NAME, validate_database
-from config import default_paths, get_paths, set_paths, get_pdf_path
+from config import default_paths, get_paths, set_paths, get_pdf_path, get_backup_path
 from pdf.pdf_generator import PDFGenerator
 
 def get_resource_path(relative_path):
@@ -43,12 +43,16 @@ class MainWindow(QMainWindow):
                     QMessageBox.warning(self, "Carpeta no válida", str(exc))
         db_path = db_path or defaults[0]
         pdf_path = pdf_path or defaults[1]
-        self.db = DatabaseManager(db_path)
+        backup_path = get_backup_path(db_path)
+        missing_pdf = bool(get_paths()[1]) and not os.path.isdir(pdf_path)
+        missing_backup = bool(get_paths()[0]) and not os.path.isdir(backup_path)
+        self.db = DatabaseManager(db_path, backup_directory=backup_path)
+        self.db.backup_dir.mkdir(parents=True, exist_ok=True)
         # Create the default PDF folder only when it was not configured before.
         if not get_paths()[1]:
             os.makedirs(pdf_path, exist_ok=True)
         if get_paths() != (db_path, pdf_path):
-            set_paths(db_path, pdf_path)
+            set_paths(db_path, pdf_path, backup_path)
 
         self.setWindowTitle("OfiFactura")
         
@@ -207,8 +211,20 @@ class MainWindow(QMainWindow):
         self.stacked_widget.addWidget(self.settings_view)
 
         self.btn_group.idClicked.connect(self.show_view)
-        self.btn_cl.setChecked(True)
-        self.show_view(0)
+        if missing_pdf or missing_backup:
+            self.btn_settings.setChecked(True)
+            self.show_view(3)
+            missing = []
+            if missing_pdf:
+                missing.append("documentos PDF")
+            if missing_backup:
+                missing.append("copias de seguridad")
+            QMessageBox.warning(self, "Comprueba las carpetas",
+                "No se encontró la ubicación anterior de " + " y ".join(missing) +
+                ". Si las has trasladado, selecciona las carpetas nuevas en Configuración.")
+        else:
+            self.btn_cl.setChecked(True)
+            self.show_view(0)
 
     def show_view(self, index):
         self.stacked_widget.setCurrentIndex(index)
@@ -247,6 +263,9 @@ class MainWindow(QMainWindow):
             pdf_folder = get_pdf_path()
             if pdf_folder:
                 ruta_completa = os.path.join(pdf_folder, os.path.basename(ruta))
+                if not os.path.isfile(ruta_completa):
+                    raise FileNotFoundError("El PDF no se encuentra en la carpeta configurada. "
+                                            "Revisa Configuración o selecciona Regenerar PDF.")
                 if platform.system() == "Windows":
                     os.startfile(ruta_completa)
         except Exception as e:

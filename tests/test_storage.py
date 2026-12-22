@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import config
 from database.db_manager import DatabaseManager
-from storage import copy_database, copy_pdfs, validate_database
+from storage import copy_database, copy_pdfs, copy_backups, validate_database
 
 
 class StorageTests(unittest.TestCase):
@@ -73,3 +73,29 @@ class StorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             copy_pdfs(self.old, self.new)
         self.assertEqual((self.new / "Factura_1.pdf").read_bytes(), b"new")
+
+    def test_backup_location_and_reconnect(self):
+        path = self.root / "config.json"
+        with patch.object(config, "CONFIG_FILE", str(path)):
+            config.set_paths(self.old, self.new, self.root / "copies")
+            self.assertEqual(config.get_backup_path(), str(self.root / "copies"))
+            db = DatabaseManager(self.old, backup_directory=config.get_backup_path())
+            db.insert_cliente("Ana", "TEST", "Calle", "", "")
+            created = Path(db.backup())
+            moved = self.root / "moved"
+            created.parent.rename(moved)
+            # Selecting the relocated directory keeps the original backup accessible.
+            config.set_paths(self.old, self.new, moved)
+            db.backup_dir = Path(config.get_backup_path())
+            self.assertTrue((moved / created.name).exists())
+            self.assertEqual(Path(db.backup()).parent, moved)
+
+    def test_copy_backups_keeps_both_conflicting_files(self):
+        self.old.mkdir()
+        self.new.mkdir()
+        (self.old / "facturacion_2026-01-01.db").write_bytes(b"old")
+        (self.new / "facturacion_2026-01-01.db").write_bytes(b"new")
+        self.assertEqual(copy_backups(self.old, self.new), 1)
+        self.assertEqual(copy_backups(self.old, self.new), 0)
+        self.assertEqual((self.new / "facturacion_2026-01-01.db").read_bytes(), b"new")
+        self.assertEqual((self.new / "facturacion_2026-01-01_copia_2.db").read_bytes(), b"old")

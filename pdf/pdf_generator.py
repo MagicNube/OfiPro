@@ -9,8 +9,13 @@ from config import get_pdf_path
 
 class PDFGenerator:
     def __init__(self, filename):
-        base_path = get_pdf_path() or os.path.join(os.path.expanduser("~"), "Documents", "OfiFactura_PDFs")
-        os.makedirs(base_path, exist_ok=True)
+        base_path = get_pdf_path()
+        if base_path and not os.path.isdir(base_path):
+            raise FileNotFoundError("La carpeta PDF configurada no está disponible. "
+                                    "Selecciona su nueva ubicación en Configuración.")
+        if not base_path:
+            base_path = os.path.join(os.path.expanduser("~"), "Documents", "OfiFactura_PDFs")
+            os.makedirs(base_path, exist_ok=True)
         
         self.filepath = os.path.join(base_path, os.path.basename(filename))
         

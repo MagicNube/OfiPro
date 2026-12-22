@@ -93,6 +93,15 @@ class DatabaseTests(unittest.TestCase):
 
 
 class PDFTests(unittest.TestCase):
+    def test_missing_configured_pdf_folder_is_not_recreated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            missing = Path(folder) / "missing"
+            with patch("pdf.pdf_generator.get_pdf_path", return_value=str(missing)):
+                with self.assertRaises(FileNotFoundError):
+                    PDFGenerator("test.pdf")
+            self.assertFalse(missing.exists())
+
+
     def test_generation_and_failed_replace_preserves_previous(self):
         with tempfile.TemporaryDirectory() as folder, patch("pdf.pdf_generator.get_pdf_path", return_value=folder):
             path = Path(folder) / "test.pdf"

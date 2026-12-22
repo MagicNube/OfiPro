@@ -20,9 +20,15 @@ Si eliges una carpeta de base de datos vacía, se copia la base actual; si ya
 contiene una base de OfiFactura, se confirma su apertura y se selecciona una
 carpeta PDF distinta. Al cambiar únicamente la ubicación de los documentos
 se copian los PDF con nombres Factura_ y Presupuesto_, sin sobrescribir
-archivos distintos. Los originales se conservan; las copias de seguridad
-anteriores permanecen en la carpeta antigua. Si falta la base configurada,
-la aplicación pide localizarla y no crea otra vacía.
+archivos distintos. Los originales se conservan. Configuración permite
+seleccionar de forma independiente la carpeta de copias; al cambiarla se
+copian las copias anteriores sin sobrescribir las de destino. Si falta la base configurada,
+la aplicación pide localizarla y no crea otra vacía. Si has movido PDFs o
+copias manualmente con la aplicación cerrada, elige sus nuevas carpetas en
+Configuración. Una carpeta PDF desaparecida no se recrea al exportar. La
+carpeta de copias puede recrearse al arrancar para guardar la copia diaria,
+pero las copias trasladadas no aparecerán hasta seleccionar su nueva ruta.
+No se buscan archivos automáticamente por todo el disco.
 La configuración se guarda en
 `%APPDATA%\OfiFactura\config.json`.
 
@@ -30,7 +36,7 @@ La configuración se guarda en
 
 Antes de actualizar, copia la base de datos y la carpeta de PDF a otro disco.
 La aplicación crea una copia consistente de SQLite al primer arranque de cada
-día en la carpeta `backups` junto a la base de datos. También permite crear
+día, por defecto en la carpeta `backups` junto a la base de datos (configurable). También permite crear
 una copia manual desde Configuración, donde también se puede abrir la carpeta de copias. Las copias automáticas no incluyen los
 PDF y no se eliminan automáticamente. Conserva copias fuera del portátil.
 Para restaurar, cierra la aplicación y sustituye `facturacion.db` por una copia.

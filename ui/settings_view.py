@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
 
 from config import get_paths, set_paths
 from database.db_manager import DatabaseManager
-from storage import DB_NAME, copy_database, copy_pdfs, normalized, same_path, validate_database
+from storage import DB_NAME, copy_database, copy_pdfs, copy_backups, normalized, same_path, validate_database
 
 
 class SettingsView(QWidget):
@@ -51,16 +51,6 @@ class SettingsView(QWidget):
         self.notice = self.muted("Los cambios de carpeta conservan los originales.")
         self.notice.setWordWrap(True)
         group.addWidget(self.notice)
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        self.cancel = QPushButton("Deshacer cambios")
-        self.save = QPushButton("Guardar cambios")
-        self.save.setProperty("class", "primary")
-        self.cancel.clicked.connect(self.cargar_datos)
-        self.save.clicked.connect(self.guardar)
-        buttons.addWidget(self.cancel)
-        buttons.addWidget(self.save)
-        group.addLayout(buttons)
         layout.addWidget(storage_group)
 
         backup_group = QFrame()
@@ -70,6 +60,8 @@ class SettingsView(QWidget):
         group.setSpacing(10)
         group.addWidget(self.heading("Copias de seguridad"))
         group.addWidget(self.muted("Se realiza una copia de la base de datos al primer inicio de cada día."))
+        self.backup_edit = self.path_field(group, "Carpeta de copias",
+            "Puedes guardarlas en una carpeta diferente a la base de datos.")
         self.backup_status = self.muted("")
         group.addWidget(self.backup_status)
         actions = QHBoxLayout()
@@ -82,6 +74,16 @@ class SettingsView(QWidget):
         actions.addStretch()
         group.addLayout(actions)
         layout.addWidget(backup_group)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        self.cancel = QPushButton("Deshacer cambios")
+        self.save = QPushButton("Guardar cambios")
+        self.save.setProperty("class", "primary")
+        self.cancel.clicked.connect(self.cargar_datos)
+        self.save.clicked.connect(self.guardar)
+        buttons.addWidget(self.cancel)
+        buttons.addWidget(self.save)
+        layout.addLayout(buttons)
         layout.addStretch()
 
         self.setStyleSheet("""
@@ -136,7 +138,8 @@ class SettingsView(QWidget):
             return
         old_db, old_pdf = get_paths()
         changed = not (same_path(self.db_edit.text(), old_db)
-                       and same_path(self.pdf_edit.text(), old_pdf))
+                       and same_path(self.pdf_edit.text(), old_pdf)
+                       and same_path(self.backup_edit.text(), self.app.db.backup_dir))
         self.save.setEnabled(changed)
         self.cancel.setEnabled(changed)
 
@@ -144,11 +147,12 @@ class SettingsView(QWidget):
         db, pdf = get_paths()
         self.db_edit.setText(db)
         self.pdf_edit.setText(pdf)
+        self.backup_edit.setText(str(self.app.db.backup_dir))
         self.update_buttons()
         self.refresh_backup()
 
     def refresh_backup(self):
-        folder = Path(self.app.db.db_path).parent / "backups"
+        folder = self.app.db.backup_dir
         copies = list(folder.glob("facturacion_*.db"))
         latest = max(copies, key=lambda p: p.stat().st_mtime, default=None)
         self.backup_status.setText(f"Última copia: {latest.stem.removeprefix('facturacion_')}"
@@ -162,9 +166,9 @@ class SettingsView(QWidget):
             QMessageBox.warning(self, "No se pudo abrir la carpeta", folder)
 
     def open_backups(self):
-        folder = Path(self.app.db.db_path).parent / "backups"
+        folder = self.app.db.backup_dir
         try:
-            folder.mkdir(exist_ok=True)
+            folder.mkdir(parents=True, exist_ok=True)
             self.open_folder(str(folder))
         except OSError as exc:
             QMessageBox.warning(self, "No se pudo abrir la carpeta", str(exc))
@@ -183,22 +187,25 @@ class SettingsView(QWidget):
         pdf_folder = normalized(self.pdf_edit.text())
         db_changed = not same_path(db_folder, old_db)
         pdf_changed = not same_path(pdf_folder, old_pdf)
-        if not db_changed and not pdf_changed:
+        backup_folder = normalized(self.backup_edit.text())
+        old_backup = self.app.db.backup_dir
+        backup_changed = not same_path(backup_folder, old_backup)
+        if not db_changed and not pdf_changed and not backup_changed:
             return
 
         target = db_folder / DB_NAME
         switch_existing = db_changed and target.exists()
         if switch_existing:
-            if not pdf_changed:
-                QMessageBox.warning(self, "Selecciona la carpeta PDF",
-                    "Para abrir otra base de datos, selecciona también su carpeta PDF, "
-                    "distinta de la actual, para evitar mezclar documentos.")
+            if not pdf_changed or not backup_changed:
+                QMessageBox.warning(self, "Selecciona las carpetas",
+                    "Para abrir otra base de datos, selecciona también carpetas de PDF y de copias "
+                    "distintas de las actuales, para evitar mezclar documentos.")
                 return
             message = ("Ya existe una base de datos en la carpeta elegida. "
                        "¿Quieres abrirla en lugar de la actual? No se mezclarán las bases "
-                       "de datos ni se copiarán los PDF de la anterior.")
+                       "de datos ni se copiarán los PDF ni copias de la anterior.")
         else:
-            message = ("Se copiarán los datos y los PDF de OfiFactura que cambien de carpeta. "
+            message = ( "Se copiarán los datos, los PDF y las copias de OfiFactura que cambien de carpeta. "
                        "Los archivos originales se conservarán.")
         pdf_missing = pdf_changed and not switch_existing and not Path(old_pdf).is_dir()
         if pdf_missing:
@@ -220,13 +227,16 @@ class SettingsView(QWidget):
                 else:
                     copy_database(self.app.db.db_path, target)
                     copied_db = True
-                new_db = DatabaseManager(db_folder)
+                new_db = DatabaseManager(db_folder, backup_directory=backup_folder)
             else:
                 new_db = self.app.db
             pdf_folder.mkdir(parents=True, exist_ok=True)
             if pdf_changed and not switch_existing and not pdf_missing:
                 copy_pdfs(old_pdf, pdf_folder)
-            set_paths(db_folder, pdf_folder)
+            backup_folder.mkdir(parents=True, exist_ok=True)
+            if backup_changed and not switch_existing:
+                copy_backups(old_backup, backup_folder)
+            set_paths(db_folder, pdf_folder, backup_folder)
         except Exception as exc:
             # Keep copies in place rather than delete any database created successfully.
             extra = "\nLa copia de la base de datos se conserva en la carpeta elegida." if copied_db else ""
@@ -236,5 +246,6 @@ class SettingsView(QWidget):
 
         if db_changed:
             self.app.replace_database(new_db)
+        self.app.db.backup_dir = backup_folder
         self.cargar_datos()
         QMessageBox.information(self, "Configuración guardada", "Las nuevas rutas ya están activas.")

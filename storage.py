@@ -79,3 +79,30 @@ def copy_pdfs(source, destination):
             target.unlink(missing_ok=True)
         raise
     return len(copied)
+
+def copy_backups(source, destination):
+    source, destination = normalized(source), normalized(destination)
+    if source == destination or not source.is_dir():
+        return 0
+    destination.mkdir(parents=True, exist_ok=True)
+    copied = []
+    try:
+        for path in sorted(source.glob("facturacion_*.db")):
+            if not path.is_file():
+                continue
+            target = destination / path.name
+            index = 2
+            while target.exists() and not (target.is_file() and filecmp.cmp(path, target, shallow=False)):
+                target = destination / f"{path.stem}_copia_{index}.db"
+                index += 1
+            if target.exists():
+                continue
+            with target.open("xb") as out:
+                copied.append(target)
+                with path.open("rb") as src:
+                    shutil.copyfileobj(src, out)
+    except Exception:
+        for target in copied:
+            target.unlink(missing_ok=True)
+        raise
+    return len(copied)
