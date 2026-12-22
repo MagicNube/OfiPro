@@ -1,0 +1,43 @@
+name: Compilar OfiFactura para Windows
+
+on:
+  push:
+    branches: [main, mejoras-python]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt "pyinstaller>=6,<7"
+      - name: Ejecutar pruebas
+        run: python -m unittest discover -s tests -v
+      - name: Compilar versión rápida
+        run: python -m PyInstaller --clean --noconfirm OfiFactura.spec
+      - name: Comprimir distribución
+        shell: pwsh
+        run: Compress-Archive -Path dist/OfiFactura -DestinationPath OfiFactura-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OfiFactura-Windows
+          path: OfiFactura-Windows.zip
+          if-no-files-found: error
+      - name: Compilar ejecutable independiente
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name OfiFactura --icon "$root/assets/icono.ico" --add-data "$root/assets;assets" --distpath "$root/portable-dist" --workpath "$root/portable-build" --specpath "$root/portable-build" "$root/main.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OfiFactura-EXE
+          path: portable-dist/OfiFactura.exe
+          if-no-files-found: error

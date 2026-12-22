@@ -8,8 +8,8 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from config import get_pdf_path
 
 class PDFGenerator:
-    def __init__(self, filename):
-        base_path = get_pdf_path()
+    def __init__(self, filename, output_directory=None):
+        base_path = output_directory if output_directory is not None else get_pdf_path()
         if base_path and not os.path.isdir(base_path):
             raise FileNotFoundError("La carpeta PDF configurada no está disponible. "
                                     "Selecciona su nueva ubicación en Configuración.")

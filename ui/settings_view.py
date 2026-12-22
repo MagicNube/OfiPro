@@ -1,13 +1,14 @@
 from pathlib import Path
 
-from PyQt6.QtCore import QUrl
+from PyQt6.QtCore import QUrl, Qt
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
-    QFrame, QFileDialog, QMessageBox, QScrollArea,
+    QFrame, QFileDialog, QMessageBox, QScrollArea, QProgressDialog,
 )
 
 from config import get_paths, set_paths
+from pdf.regeneration import list_documents, regenerate_all
 from database.db_manager import DatabaseManager
 from storage import DB_NAME, copy_database, copy_pdfs, copy_backups, normalized, same_path, validate_database
 
@@ -74,6 +75,22 @@ class SettingsView(QWidget):
         actions.addStretch()
         group.addLayout(actions)
         layout.addWidget(backup_group)
+
+        pdf_group = QFrame()
+        pdf_group.setObjectName("settingsCard")
+        group = QVBoxLayout(pdf_group)
+        group.setContentsMargins(20, 18, 20, 18)
+        group.setSpacing(10)
+        group.addWidget(self.heading("Regenerar documentos PDF"))
+        group.addWidget(self.muted("Actualiza todas las facturas y presupuestos registrados con los datos actuales. "
+                                   "Se conserva una copia de los PDF anteriores."))
+        actions = QHBoxLayout()
+        self.regenerate = QPushButton("Regenerar todos los PDF")
+        self.regenerate.clicked.connect(self.regenerate_pdfs)
+        actions.addWidget(self.regenerate)
+        actions.addStretch()
+        group.addLayout(actions)
+        layout.addWidget(pdf_group)
         buttons = QHBoxLayout()
         buttons.addStretch()
         self.cancel = QPushButton("Deshacer cambios")
@@ -180,6 +197,64 @@ class SettingsView(QWidget):
             QMessageBox.information(self, "Copia creada", f"Copia guardada en:\n{path}")
         except Exception as exc:
             QMessageBox.critical(self, "No se pudo crear la copia", str(exc))
+
+    def regenerate_pdfs(self):
+        if self.save.isEnabled():
+            QMessageBox.warning(self, "Guarda la configuración",
+                                "Guarda o deshaz los cambios de carpetas antes de regenerar los PDF.")
+            return
+        _, pdf_folder = get_paths()
+        if not pdf_folder or not Path(pdf_folder).is_dir():
+            QMessageBox.warning(self, "Carpeta no disponible", "Selecciona la carpeta de los PDF.")
+            return
+        documents = list_documents(self.app.db)
+        if not documents:
+            QMessageBox.information(self, "Regenerar PDF", "No hay documentos registrados.")
+            return
+        message = (f"Se regenerarán {len(documents)} documentos, incluidos los PDF que falten. "
+                   "Se usarán los datos actuales de la empresa y de los clientes, conservando "
+                   "las fechas, números e importes registrados. Los PDF anteriores se guardarán "
+                   "en una subcarpeta antes de sustituirlos.\n\n¿Continuar?")
+        if QMessageBox.question(self, "Regenerar todos los PDF", message,
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return
+
+        progress = QProgressDialog("Preparando documentos…", "Cancelar", 0, len(documents), self)
+        progress.setWindowTitle("Regenerando documentos")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        self.regenerate.setEnabled(False)
+
+        def advance(index, label):
+            progress.setLabelText(label)
+            progress.setValue(index)
+            return not progress.wasCanceled()
+
+        try:
+            result = regenerate_all(self.app.db, pdf_folder, documents, advance)
+        except Exception as exc:
+            QMessageBox.critical(self, "Regeneración fallida", str(exc))
+            return
+        finally:
+            progress.close()
+            self.regenerate.setEnabled(True)
+
+        summary = (f"Actualizados o creados: {result.completed} de {result.total}\n"
+                   f"Con errores: {len(result.failed)}\n"
+                   f"Pendientes: {result.remaining}")
+        if result.archive:
+            summary += f"\n\nPDF anteriores guardados en:\n{result.archive}"
+        if result.ambiguous:
+            summary += ("\n\nSe conservaron sin cambios archivos antiguos con nombres ambiguos; "
+                        "sus documentos se regeneraron con el ID interno.")
+        if result.failed:
+            summary += "\n\n" + "\n".join(result.failed[:8])
+            if len(result.failed) > 8:
+                summary += f"\n… y {len(result.failed) - 8} errores más."
+            QMessageBox.warning(self, "Regeneración finalizada con errores", summary)
+        else:
+            QMessageBox.information(self, "Regeneración finalizada", summary)
 
     def guardar(self):
         old_db, old_pdf = get_paths()

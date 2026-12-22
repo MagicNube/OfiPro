@@ -62,3 +62,20 @@ pyinstaller --clean OfiFactura.spec
 Distribuye toda la carpeta `dist/OfiFactura` (no solo el EXE). El modo
 onedir evita extraer las bibliotecas a una carpeta temporal en cada arranque.
 El anterior ejecutable no contiene estos cambios: debe recompilarse.
+
+## Regenerar todos los PDF
+
+En Configuración, pulsa **Regenerar todos los PDF** para reconstruir los
+documentos registrados con los datos actuales de empresa y clientes, sin
+cambiar fechas, números ni importes de la base de datos. Se crean también
+los que falten. Los archivos anteriores se conservan en
+`PDFs_anteriores` dentro de la carpeta de documentos, y los nombres
+antiguos ambiguos se dejan intactos.
+
+## Compilación automática para Windows
+
+El flujo de GitHub Actions **Compilar OfiFactura para Windows** realiza las
+pruebas y prepara dos artefactos: la distribución rápida `OfiFactura-Windows`
+(en una carpeta comprimida) y `OfiFactura-EXE` (un único ejecutable que
+extrae sus bibliotecas al arrancar). Se descargan desde la ejecución del
+flujo en la pestaña Actions.

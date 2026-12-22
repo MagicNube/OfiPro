@@ -9,3 +9,5 @@ dist/
 *.db-wal
 *.db-shm
 backups/
+portable-build/
+portable-dist/

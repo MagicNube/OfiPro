@@ -1,7 +1,6 @@
 import sys
 import os
 import platform
-import re
 from PyQt6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QStackedWidget, QLabel, QMessageBox, QButtonGroup, QFileDialog
 from PyQt6.QtGui import QIcon
 from PyQt6.QtCore import Qt
@@ -13,6 +12,7 @@ from ui.settings_view import SettingsView
 from storage import DB_NAME, validate_database
 from config import default_paths, get_paths, set_paths, get_pdf_path, get_backup_path
 from pdf.pdf_generator import PDFGenerator
+from pdf.regeneration import document_filename
 
 def get_resource_path(relative_path):
     try:
@@ -272,12 +272,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", f"No se pudo abrir el archivo:\n{e}")
 
     def nombre_archivo_documento(self, tipo_doc, num_doc, nombre_cliente, doc_id=None):
-        prefijo = "Presupuesto" if tipo_doc == "PRESUPUESTO" else "Factura"
-        numero_limpio = re.sub(r'[<>:"/\\|?*]', "_", str(num_doc)).strip()
-        cliente_limpio = re.sub(r'[<>:"/\\|?* ]', "_", str(nombre_cliente)).strip()
-        if doc_id is not None:
-            return f"{prefijo}_{numero_limpio[:80]}_ID{doc_id}.pdf"
-        return f"{prefijo}_{numero_limpio}_{cliente_limpio}.pdf"
+        return document_filename(tipo_doc, num_doc, nombre_cliente, doc_id)
 
     def get_formato_clientes_combo(self):
         clientes = self.db.get_clientes()
