@@ -9,7 +9,9 @@ from database.db_manager import DatabaseManager
 from ui.clientes_view import ClientesView
 from ui.presupuestos_view import PresupuestosView
 from ui.facturas_view import FacturasView
-from config import set_paths, get_db_path, get_pdf_path
+from ui.settings_view import SettingsView
+from storage import DB_NAME, validate_database
+from config import default_paths, get_paths, set_paths, get_pdf_path
 from pdf.pdf_generator import PDFGenerator
 
 def get_resource_path(relative_path):
@@ -23,20 +25,31 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         
-        db_path = get_db_path()
-        pdf_path = get_pdf_path()
-        
-        if not db_path or not pdf_path or not os.path.exists(os.path.join(db_path, "facturacion.db")):
-            db_path = QFileDialog.getExistingDirectory(self, "1/2: Carpeta de la base de datos")
-            if not db_path:
-                sys.exit()
-            pdf_path = QFileDialog.getExistingDirectory(self, "2/2: Carpeta de los PDF")
-            if not pdf_path:
-                sys.exit()
+        db_path, pdf_path = get_paths()
+        defaults = default_paths()
+        if db_path and not os.path.isfile(os.path.join(db_path, DB_NAME)):
+            QMessageBox.warning(self, "Base de datos no encontrada",
+                "La base de datos configurada no está disponible. Conecta el disco "
+                "o selecciona la carpeta que contiene facturacion.db. No se creará "
+                "una base vacía en su lugar.")
+            while True:
+                db_path = QFileDialog.getExistingDirectory(self, "Localizar facturacion.db", db_path)
+                if not db_path:
+                    sys.exit(0)
+                try:
+                    validate_database(os.path.join(db_path, DB_NAME))
+                    break
+                except (ValueError, OSError) as exc:
+                    QMessageBox.warning(self, "Carpeta no válida", str(exc))
+        db_path = db_path or defaults[0]
+        pdf_path = pdf_path or defaults[1]
+        self.db = DatabaseManager(db_path)
+        # Create the default PDF folder only when it was not configured before.
+        if not get_paths()[1]:
+            os.makedirs(pdf_path, exist_ok=True)
+        if get_paths() != (db_path, pdf_path):
             set_paths(db_path, pdf_path)
 
-        self.db = DatabaseManager()
-        
         self.setWindowTitle("OfiFactura")
         
         icono_path = get_resource_path(os.path.join("assets", "icono.png"))
@@ -171,10 +184,11 @@ class MainWindow(QMainWindow):
             sidebar_layout.addWidget(btn)
 
         sidebar_layout.addStretch()
-        btn_backup = QPushButton("Crear copia")
-        btn_backup.setProperty("class", "nav_button")
-        btn_backup.clicked.connect(self.crear_backup)
-        sidebar_layout.addWidget(btn_backup)
+        self.btn_settings = QPushButton("Configuración")
+        self.btn_settings.setCheckable(True)
+        self.btn_settings.setProperty("class", "nav_button")
+        self.btn_group.addButton(self.btn_settings, 3)
+        sidebar_layout.addWidget(self.btn_settings)
         main_layout.addWidget(self.sidebar)
 
         self.stacked_widget = QStackedWidget()
@@ -187,6 +201,8 @@ class MainWindow(QMainWindow):
         self.stacked_widget.addWidget(self.clientes_view)
         self.stacked_widget.addWidget(self.presupuestos_view)
         self.stacked_widget.addWidget(self.facturas_view)
+        self.settings_view = SettingsView(self)
+        self.stacked_widget.addWidget(self.settings_view)
 
         self.btn_group.idClicked.connect(self.show_view)
         self.btn_cl.setChecked(True)
@@ -198,12 +214,13 @@ class MainWindow(QMainWindow):
         if hasattr(current_view, 'cargar_datos'):
             current_view.cargar_datos()
 
-    def crear_backup(self):
-        try:
-            ruta = self.db.backup()
-            QMessageBox.information(self, "Copia de seguridad", f"Copia guardada en:\n{ruta}")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"No se pudo crear la copia:\n{e}")
+    def replace_database(self, db):
+        self.db = db
+        for view in (self.clientes_view, self.presupuestos_view, self.facturas_view):
+            view.db = db
+        self.clientes_view.cargar_datos()
+        self.presupuestos_view.mostrar_listado()
+        self.facturas_view.mostrar_listado()
 
     def exportar_pdf(self, tipo, num, fecha, cliente, items, base, iva, cuota, total, doc_id):
         archivo = self.nombre_archivo_documento(tipo, num, cliente["nombre"], doc_id)

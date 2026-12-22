@@ -5,9 +5,9 @@ from datetime import datetime
 from pathlib import Path
 
 class DatabaseManager:
-    def __init__(self):
+    def __init__(self, directory=None):
         from config import get_db_path
-        path = get_db_path() or os.path.join(os.path.expanduser("~"), "Documents", "OfiFactura")
+        path = directory or get_db_path() or os.path.join(os.path.expanduser("~"), "Documents", "OfiFactura")
         os.makedirs(path, exist_ok=True)
         self.db_path = os.path.join(path, "facturacion.db")
         if os.path.isfile(self.db_path):
