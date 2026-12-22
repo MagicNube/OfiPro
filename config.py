@@ -1,7 +1,7 @@
 import os
 import json
 
-CONFIG_FILE = os.path.join(os.getenv('APPDATA'), 'OfiFactura', 'config.json')
+CONFIG_FILE = os.path.join(os.getenv('APPDATA') or os.path.expanduser('~/.config'), 'OfiFactura', 'config.json')
 
 def get_db_path():
     if os.path.exists(CONFIG_FILE):

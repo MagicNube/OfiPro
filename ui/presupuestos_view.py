@@ -1,8 +1,8 @@
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QComboBox, QStackedWidget, QMessageBox, QDialog, QLabel, QTextEdit, QFrame
 from PyQt6.QtCore import Qt
 from datetime import datetime
-import os
-from pdf.pdf_generator import PDFGenerator
+from decimal import Decimal
+from money import decimal_value, line_amount, totals, stored_tax
 
 class NumericItem(QTableWidgetItem):
     def __init__(self, text, val):
@@ -41,18 +41,6 @@ class PresupuestosView(QWidget):
 
     def format_currency(self, value):
         return f"{self.format_number(value)} EUR"
-
-    def parse_float(self, val_str):
-        if not val_str: return 0.0
-        val_str = str(val_str).strip()
-        if "," in val_str and "." in val_str:
-            val_str = val_str.replace(".", "").replace(",", ".")
-        elif "," in val_str:
-            val_str = val_str.replace(",", ".")
-        try:
-            return float(val_str)
-        except ValueError:
-            return 0.0
 
     def crear_separador(self):
         sep = QFrame()
@@ -93,17 +81,20 @@ class PresupuestosView(QWidget):
         
         ribbon.addWidget(self.crear_separador())
         
-        ribbon.addWidget(self.btn_conv)
-        ribbon.addWidget(self.btn_ver_fac)
         
         ribbon.addStretch()
         
         ribbon.addWidget(self.crear_separador())
         
-        ribbon.addWidget(self.combo_filtro)
-        ribbon.addWidget(self.search_entry)
+        filtros = QHBoxLayout()
+        filtros.addWidget(self.btn_conv)
+        filtros.addWidget(self.btn_ver_fac)
+        filtros.addStretch()
+        filtros.addWidget(self.combo_filtro)
+        filtros.addWidget(self.search_entry)
         
         layout.addLayout(ribbon)
+        layout.addLayout(filtros)
         
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(["Código", "Nº Doc", "Cliente", "Fecha", "Total", "Estado", "Ref. Fac"])
@@ -251,6 +242,10 @@ class PresupuestosView(QWidget):
         self.id_edicion_actual = int(datos[0])
         cab, lin, c_raw = self.db.get_presupuesto_completo(self.id_edicion_actual)
         if not cab: return
+        if cab[9]:
+            self.id_edicion_actual = None
+            QMessageBox.warning(self, "Aviso", "El presupuesto ya está facturado y no se puede editar.")
+            return
 
         nombres_cl, self.dict_clientes = self.app.get_formato_clientes_combo()
         self.combo_cl.clear()
@@ -315,11 +310,13 @@ class PresupuestosView(QWidget):
         self.lines_table.setCellWidget(row, 4, imp_lbl)
 
         def calcular():
-            c = self.parse_float(cant_edit.text())
-            p = self.parse_float(prec_edit.text())
-            d = self.parse_float(dto_edit.text())
-            tot = (c * p) * (1 - (d/100.0))
-            imp_lbl.setText(self.format_currency(tot))
+            try:
+                c = decimal_value(cant_edit.text())
+                p = decimal_value(prec_edit.text())
+                d = decimal_value(dto_edit.text(), optional=True)
+                imp_lbl.setText(self.format_currency(line_amount(c, p, d)))
+            except (ValueError, ArithmeticError):
+                imp_lbl.setText("—")
 
         cant_edit.textChanged.connect(calcular)
         prec_edit.textChanged.connect(calcular)
@@ -348,7 +345,7 @@ class PresupuestosView(QWidget):
             
         c_db = self.dict_clientes[cl_sel]
         items, l_db = [], []
-        subt = 0.0
+        subt = Decimal("0")
         
         # 2. Validación de líneas
         hay_lineas = False
@@ -359,21 +356,19 @@ class PresupuestosView(QWidget):
                 prec_widget = self.lines_table.cellWidget(row, 2)
                 
                 d_str = desc_widget.toPlainText().strip()
-                c = self.parse_float(cant_widget.text())
-                p = self.parse_float(prec_widget.text())
-                dt = self.parse_float(self.lines_table.cellWidget(row, 3).text())
-                
-                if not d_str and c == 0 and p == 0: continue
-                
+                if not any((d_str, cant_widget.text().strip(), prec_widget.text().strip(),
+                            self.lines_table.cellWidget(row, 3).text().strip())):
+                    continue
                 if not d_str:
-                    QMessageBox.warning(self, "Error", f"La fila {row+1} no tiene descripción.")
-                    return
-                if c <= 0 or p <= 0:
-                    QMessageBox.warning(self, "Error", f"La fila {row+1} tiene datos económicos inválidos.")
-                    return
-                    
+                    raise ValueError(f"La fila {row+1} no tiene descripción.")
+                try:
+                    c = decimal_value(cant_widget.text())
+                    p = decimal_value(prec_widget.text())
+                    dt = decimal_value(self.lines_table.cellWidget(row, 3).text(), optional=True)
+                    imp = line_amount(c, p, dt)
+                except (ValueError, ArithmeticError) as e:
+                    raise ValueError(f"Fila {row+1}: {e}") from e
                 hay_lineas = True
-                imp = round((c * p) * (1 - (dt/100.0)), 2)
                 subt += imp
                 
                 items.append({'referencia': '', 'descripcion': d_str, 'cantidad': f"{c:g}".replace(".", ","), 'precio': self.format_number(p), 'dto': f"{dt:g}".replace(".", ",") + "%" if dt>0 else "", 'importe': self.format_number(imp)})
@@ -387,32 +382,27 @@ class PresupuestosView(QWidget):
             return
             
         # 3. Guardado
-        iva = float(self.combo_iva.currentText())
-        cuota = round(subt * (iva / 100), 2)
-        tot = round(subt + cuota, 2)
+        iva = decimal_value(self.combo_iva.currentText())
+        cuota, tot = totals(subt, iva)
         estado_doc = self.combo_estado.currentText()
         f_act = datetime.now().strftime("%d/%m/%Y")
         
         try:
             if self.id_edicion_actual:
                 cab, _, _ = self.db.get_presupuesto_completo(self.id_edicion_actual)
-                f_act = cab[3] if cab else f_act 
-                self.db.eliminar_documento(self.id_edicion_actual)
-                
-            self.db.insert_documento("PRESUPUESTO", num, f_act, c_db["id"], subt, iva, tot, l_db)
-            
-            ultimo_id = None
-            for d in self.db.get_documentos_lista("PRESUPUESTO", "Todos", num):
-                if d[1] == num: ultimo_id = d[0]; break
-            if ultimo_id: self.db.actualizar_estado_general(ultimo_id, estado_doc)
-            
-            archivo = self.app.nombre_archivo_documento("PRESUPUESTO", num, c_db["nombre"])
-            PDFGenerator(archivo).generate("PRESUPUESTO", num, f_act, c_db, items, subt, iva, cuota, tot)
-            self.app.abrir_archivo_pdf(os.path.abspath(archivo))
-            QMessageBox.information(self, "Éxito", "Documento guardado correctamente.")
+                if not cab:
+                    raise ValueError("El presupuesto no existe.")
+                f_act = cab[3]
+                doc_id = self.id_edicion_actual
+                self.db.actualizar_presupuesto(doc_id, c_db["id"],
+                                                subt, iva, tot, l_db, estado_doc)
+            else:
+                doc_id = self.db.insert_documento("PRESUPUESTO", num, f_act, c_db["id"],
+                                         subt, iva, tot, l_db, estado_doc)
         except Exception as e:
             QMessageBox.critical(self, "Error de Sistema", str(e))
             return
+        self.app.exportar_pdf("PRESUPUESTO", num, f_act, c_db, items, subt, iva, cuota, tot, doc_id)
         self.mostrar_listado()
         
     def obtener_seleccionado(self):
@@ -455,7 +445,7 @@ class PresupuestosView(QWidget):
 
     def abrir_pdf_ui(self):
         datos = self.obtener_seleccionado()
-        if datos: self.app.abrir_archivo_pdf(os.path.abspath(self.app.nombre_archivo_documento("PRESUPUESTO", str(datos[1]), datos[2])))
+        if datos: self.app.abrir_pdf_documento("PRESUPUESTO", str(datos[1]), datos[2], int(datos[0]))
 
     def regenerar_pdf(self):
         datos = self.obtener_seleccionado()
@@ -465,15 +455,13 @@ class PresupuestosView(QWidget):
         cl_dict = {'id': c_raw[0], 'nombre': c_raw[1].upper(), 'nif': c_raw[2], 'direccion': c_raw[3], 'email': c_raw[4] if len(c_raw)>4 else "", 'telefono': c_raw[5] if len(c_raw)>5 else ""}
         items = [{'referencia': '', 'descripcion': l[2], 'cantidad': f"{l[3]:g}".replace(".", ","), 'precio': self.format_number(l[4]), 'dto': f"{l[6]:g}".replace(".", ",") + "%" if len(l)>6 and l[6]>0 else "", 'importe': self.format_number(l[5])} for l in lin]
         subt, iva, tot = cab[5], cab[6], cab[7]
-        cuota = subt * (iva/100)
-        archivo = self.app.nombre_archivo_documento("PRESUPUESTO", str(datos[1]), cl_dict["nombre"])
-        PDFGenerator(archivo).generate("PRESUPUESTO", str(datos[1]), cab[3], cl_dict, items, subt, iva, cuota, tot)
-        self.app.abrir_archivo_pdf(os.path.abspath(archivo))
+        cuota = stored_tax(subt, tot)
+        self.app.exportar_pdf("PRESUPUESTO", str(datos[1]), cab[3], cl_dict, items, subt, iva, cuota, tot, int(datos[0]))
 
     def convertir_ui(self):
         datos = self.obtener_seleccionado()
         if not datos: return
-        if datos[5] == "Aceptado" and datos[6]:
+        if datos[6]:
             QMessageBox.warning(self, "Aviso", "Presupuesto ya convertido.")
             return
             
@@ -503,14 +491,11 @@ class PresupuestosView(QWidget):
                     dto = l[6] if len(l)>6 and l[6] else 0.0
                     items.append({'referencia': '', 'descripcion': l[2], 'cantidad': f"{l[3]:g}".replace(".", ","), 'precio': self.format_number(l[4]), 'dto': f"{dto:g}".replace(".", ",") + "%" if dto>0 else "", 'importe': self.format_number(l[5])})
                     l_db.append({'descripcion': l[2], 'cantidad': l[3], 'precio_unitario': l[4], 'descuento': dto, 'importe': l[5]})
-                subt, iva = cab[5], cab[6]
-                cuota = subt * (iva/100)
-                tot = subt + cuota
+                subt, iva, tot = cab[5], cab[6], cab[7]
+                cuota = stored_tax(subt, tot)
                 f_act = datetime.now().strftime("%d/%m/%Y")
-                archivo = self.app.nombre_archivo_documento("FACTURA", num, cl_dict["nombre"])
-                PDFGenerator(archivo).generate("FACTURA", num, f_act, cl_dict, items, subt, iva, cuota, tot)
-                self.db.convertir_presupuesto_a_factura(int(datos[0]), num, f_act, l_db)
-                self.app.abrir_archivo_pdf(os.path.abspath(archivo))
+                doc_id = self.db.convertir_presupuesto_a_factura(int(datos[0]), num, f_act, l_db)
+                self.app.exportar_pdf("FACTURA", num, f_act, cl_dict, items, subt, iva, cuota, tot, doc_id)
                 dialog.accept()
                 self.cargar_datos()
             except Exception as e:

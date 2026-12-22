@@ -2,20 +2,21 @@ import sys
 import os
 import platform
 import re
-from PyQt6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QStackedWidget, QLabel, QMessageBox, QButtonGroup
+from PyQt6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton, QStackedWidget, QLabel, QMessageBox, QButtonGroup, QFileDialog
 from PyQt6.QtGui import QIcon
 from PyQt6.QtCore import Qt
 from database.db_manager import DatabaseManager
 from ui.clientes_view import ClientesView
 from ui.presupuestos_view import PresupuestosView
 from ui.facturas_view import FacturasView
-from config import CONFIG_FILE, set_paths, get_db_path, get_pdf_path
+from config import set_paths, get_db_path, get_pdf_path
+from pdf.pdf_generator import PDFGenerator
 
 def get_resource_path(relative_path):
     try:
         base_path = sys._MEIPASS
     except Exception:
-        base_path = os.path.abspath(".")
+        base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base_path, relative_path)
 
 class MainWindow(QMainWindow):
@@ -26,31 +27,23 @@ class MainWindow(QMainWindow):
         pdf_path = get_pdf_path()
         
         if not db_path or not pdf_path or not os.path.exists(os.path.join(db_path, "facturacion.db")):
-            from tkinter import filedialog
-            import tkinter as tk
-            root = tk.Tk()
-            root.withdraw() 
-            
-            db_path = filedialog.askdirectory(title="1/2: Selecciona la carpeta para la Base de Datos")
+            db_path = QFileDialog.getExistingDirectory(self, "1/2: Carpeta de la base de datos")
             if not db_path:
                 sys.exit()
-                
-            pdf_path = filedialog.askdirectory(title="2/2: Selecciona la carpeta para guardar los PDFs")
+            pdf_path = QFileDialog.getExistingDirectory(self, "2/2: Carpeta de los PDF")
             if not pdf_path:
                 sys.exit()
-                
             set_paths(db_path, pdf_path)
-            root.destroy()
-        
+
         self.db = DatabaseManager()
         
-        self.setWindowTitle("")
+        self.setWindowTitle("OfiFactura")
         
         icono_path = get_resource_path(os.path.join("assets", "icono.png"))
         if os.path.exists(icono_path):
             self.setWindowIcon(QIcon(icono_path))
             
-        self.setMinimumSize(1200, 800)
+        self.setMinimumSize(960, 600)
 
         self.setStyleSheet("""
             QMainWindow { background-color: #F1F5F9; }
@@ -161,7 +154,7 @@ class MainWindow(QMainWindow):
 
         self.sidebar = QWidget()
         self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(220)
+        self.sidebar.setFixedWidth(170)
         sidebar_layout = QVBoxLayout(self.sidebar)
         sidebar_layout.setContentsMargins(0, 20, 0, 20)
         sidebar_layout.setSpacing(0)
@@ -178,6 +171,10 @@ class MainWindow(QMainWindow):
             sidebar_layout.addWidget(btn)
 
         sidebar_layout.addStretch()
+        btn_backup = QPushButton("Crear copia")
+        btn_backup.setProperty("class", "nav_button")
+        btn_backup.clicked.connect(self.crear_backup)
+        sidebar_layout.addWidget(btn_backup)
         main_layout.addWidget(self.sidebar)
 
         self.stacked_widget = QStackedWidget()
@@ -201,6 +198,31 @@ class MainWindow(QMainWindow):
         if hasattr(current_view, 'cargar_datos'):
             current_view.cargar_datos()
 
+    def crear_backup(self):
+        try:
+            ruta = self.db.backup()
+            QMessageBox.information(self, "Copia de seguridad", f"Copia guardada en:\n{ruta}")
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"No se pudo crear la copia:\n{e}")
+
+    def exportar_pdf(self, tipo, num, fecha, cliente, items, base, iva, cuota, total, doc_id):
+        archivo = self.nombre_archivo_documento(tipo, num, cliente["nombre"], doc_id)
+        try:
+            PDFGenerator(archivo).generate(tipo, num, fecha, cliente, items, base, iva, cuota, total)
+        except Exception as e:
+            QMessageBox.warning(self, "PDF no generado",
+                f"El documento está guardado en la base de datos, pero el PDF no se pudo "
+                f"generar. Puedes usar Regenerar PDF desde el listado.\n{e}")
+            return
+        self.abrir_archivo_pdf(archivo)
+
+    def abrir_pdf_documento(self, tipo, num, cliente, doc_id):
+        archivo = self.nombre_archivo_documento(tipo, num, cliente, doc_id)
+        folder = get_pdf_path()
+        if folder and not os.path.isfile(os.path.join(folder, archivo)):
+            archivo = self.nombre_archivo_documento(tipo, num, cliente)
+        self.abrir_archivo_pdf(archivo)
+
     def abrir_archivo_pdf(self, ruta):
         try:
             pdf_folder = get_pdf_path()
@@ -211,10 +233,12 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Error", f"No se pudo abrir el archivo:\n{e}")
 
-    def nombre_archivo_documento(self, tipo_doc, num_doc, nombre_cliente):
+    def nombre_archivo_documento(self, tipo_doc, num_doc, nombre_cliente, doc_id=None):
         prefijo = "Presupuesto" if tipo_doc == "PRESUPUESTO" else "Factura"
         numero_limpio = re.sub(r'[<>:"/\\|?*]', "_", str(num_doc)).strip()
         cliente_limpio = re.sub(r'[<>:"/\\|?* ]', "_", str(nombre_cliente)).strip()
+        if doc_id is not None:
+            return f"{prefijo}_{numero_limpio[:80]}_ID{doc_id}.pdf"
         return f"{prefijo}_{numero_limpio}_{cliente_limpio}.pdf"
 
     def get_formato_clientes_combo(self):

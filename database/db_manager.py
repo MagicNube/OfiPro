@@ -1,5 +1,8 @@
 import sqlite3
 import os
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
 
 class DatabaseManager:
     def __init__(self):
@@ -7,7 +10,26 @@ class DatabaseManager:
         path = get_db_path() or os.path.join(os.path.expanduser("~"), "Documents", "OfiFactura")
         os.makedirs(path, exist_ok=True)
         self.db_path = os.path.join(path, "facturacion.db")
+        if os.path.isfile(self.db_path):
+            self.backup(daily=True)
         self.setup_database()
+
+    def backup(self, daily=False):
+        folder = Path(self.db_path).parent / "backups"
+        folder.mkdir(exist_ok=True)
+        now = datetime.now()
+        stamp = now.strftime("%Y-%m-%d" if daily else "%Y-%m-%d_%H-%M-%S-%f")
+        target = folder / f"facturacion_{stamp}.db"
+        if daily and target.exists():
+            return str(target)
+        temp = target.with_suffix(".tmp")
+        try:
+            with closing(self.get_connection()) as source, closing(sqlite3.connect(temp)) as dest:
+                source.backup(dest)
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
+        return str(target)
 
     def get_connection(self):
         conn = sqlite3.connect(self.db_path)
@@ -153,24 +175,47 @@ class DatabaseManager:
         conn.close()
         return row
 
-    def insert_documento(self, tipo_documento, numero_documento, fecha, id_cliente, subtotal, porcentaje_iva, total, lineas):
-        conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute('''
-            INSERT INTO Documentos_Cabecera (tipo_documento, numero_documento, fecha, id_cliente, subtotal, porcentaje_iva, total)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        ''', (tipo_documento, numero_documento, fecha, id_cliente, subtotal, porcentaje_iva, total))
-        id_cabecera = cursor.lastrowid
-        
+    @staticmethod
+    def _insert_lineas(cursor, id_cabecera, lineas):
         for linea in lineas:
-            dto = linea.get('descuento', 0.0)
-            cursor.execute('''
-                INSERT INTO Documentos_Lineas (id_cabecera, descripcion, cantidad, precio_unitario, importe, descuento)
+            cursor.execute("""
+                INSERT INTO Documentos_Lineas
+                    (id_cabecera, descripcion, cantidad, precio_unitario, importe, descuento)
                 VALUES (?, ?, ?, ?, ?, ?)
-            ''', (id_cabecera, linea['descripcion'], linea['cantidad'], linea['precio_unitario'], linea['importe'], dto))
-        conn.commit()
-        conn.close()
-        return id_cabecera
+            """, (id_cabecera, linea['descripcion'], float(linea['cantidad']),
+                  float(linea['precio_unitario']), float(linea['importe']),
+                  float(linea.get('descuento', 0))))
+
+    def insert_documento(self, tipo_documento, numero_documento, fecha, id_cliente,
+                         subtotal, porcentaje_iva, total, lineas, estado="Pendiente"):
+        with closing(self.get_connection()) as conn, conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO Documentos_Cabecera
+                    (tipo_documento, numero_documento, fecha, id_cliente, subtotal,
+                     porcentaje_iva, total, estado)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (tipo_documento, numero_documento, fecha, id_cliente,
+                  float(subtotal), float(porcentaje_iva), float(total), estado))
+            id_cabecera = cursor.lastrowid
+            self._insert_lineas(cursor, id_cabecera, lineas)
+            return id_cabecera
+
+    def actualizar_presupuesto(self, id_doc, id_cliente, subtotal, porcentaje_iva,
+                               total, lineas, estado):
+        with closing(self.get_connection()) as conn, conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE Documentos_Cabecera
+                SET id_cliente=?, subtotal=?, porcentaje_iva=?, total=?, estado=?
+                WHERE id=? AND tipo_documento='PRESUPUESTO'
+                  AND COALESCE(ref_factura, '')=''
+            """, (id_cliente, float(subtotal), float(porcentaje_iva), float(total),
+                  estado, id_doc))
+            if cursor.rowcount != 1:
+                raise ValueError("El presupuesto no existe o ya ha sido facturado.")
+            cursor.execute("DELETE FROM Documentos_Lineas WHERE id_cabecera=?", (id_doc,))
+            self._insert_lineas(cursor, id_doc, lineas)
 
     def documento_existe(self, tipo_documento, numero_documento):
         conn = self.get_connection()
@@ -219,7 +264,7 @@ class DatabaseManager:
             conn.close()
             return None, [], None
 
-        cursor.execute("SELECT id, id_cabecera, descripcion, cantidad, precio_unitario, importe, descuento FROM Documentos_Lineas WHERE id_cabecera=?", (id_presupuesto,))
+        cursor.execute("SELECT id, id_cabecera, descripcion, cantidad, precio_unitario, importe, descuento FROM Documentos_Lineas WHERE id_cabecera=? ORDER BY id", (id_presupuesto,))
         lineas = cursor.fetchall()
         
         cursor.execute("SELECT id, nombre_fiscal, cif_nif, direccion, email, telefono FROM Clientes WHERE id=?", (cabecera[4],))
@@ -234,9 +279,9 @@ class DatabaseManager:
             cursor.execute("BEGIN")
             cursor.execute("SELECT id, tipo_documento, numero_documento, fecha, id_cliente, subtotal, porcentaje_iva, total, estado, ref_factura FROM Documentos_Cabecera WHERE id=?", (id_presupuesto,))
             cabecera = cursor.fetchone()
-            if not cabecera:
+            if not cabecera or cabecera[1] != "PRESUPUESTO":
                 raise ValueError("El presupuesto no existe.")
-            if cabecera[8] == "Aceptado" and cabecera[9]:
+            if cabecera[9]:
                 raise ValueError("Este presupuesto ya ha generado una factura.")
 
             cursor.execute('''
@@ -254,13 +299,7 @@ class DatabaseManager:
             ''', (numero_factura, fecha_factura, cabecera[4], cabecera[5], cabecera[6], cabecera[7]))
 
             id_factura = cursor.lastrowid
-            for linea in lineas:
-                dto = linea.get('descuento', 0.0)
-                cursor.execute('''
-                    INSERT INTO Documentos_Lineas
-                    (id_cabecera, descripcion, cantidad, precio_unitario, importe, descuento)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                ''', (id_factura, linea['descripcion'], linea['cantidad'], linea['precio_unitario'], linea['importe'], dto))
+            self._insert_lineas(cursor, id_factura, lineas)
 
             cursor.execute('''
                 UPDATE Documentos_Cabecera
