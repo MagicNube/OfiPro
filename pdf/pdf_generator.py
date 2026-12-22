@@ -68,10 +68,10 @@ class PDFGenerator:
             text_x = 195 
         self.c.setFillColor(colors.HexColor("#1A365D"))
         self.c.setFont("Helvetica-Bold", 14)
-        self.c.drawString(text_x, self.height - 50, "LANDS & PROPERTIES DOANA")
+        self.c.drawString(text_x, self.height - 50, "DOANA LANDS PROPERTIES")
         self.c.setFillColor(colors.black)
         self.c.setFont("Helvetica", 9)
-        self.c.drawString(text_x, self.height - 65, "NIF B42582775")
+        self.c.drawString(text_x, self.height - 65, "NIF B88694021")
         self.c.drawString(text_x, self.height - 78, "Calle Lluc N.º 10")
         self.c.drawString(text_x, self.height - 91, "03700 Dénia, Alicante, España")
         self.c.setFont("Helvetica-Bold", 16)

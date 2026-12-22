@@ -137,7 +137,7 @@ class MainWindow(QMainWindow):
                 background-color: #F0F9FF;
             }
 
-            QComboBox {
+            QComboBox, QDateEdit {
                 padding: 4px 8px;
                 min-height: 22px;
                 border: 1px solid #CBD5E1;
@@ -145,7 +145,7 @@ class MainWindow(QMainWindow):
                 background-color: #FFFFFF;
                 color: #0F172A;
             }
-            QComboBox:focus { 
+            QComboBox:focus, QDateEdit:focus {
                 border: 1px solid #38BDF8; 
                 background-color: #F0F9FF;
             }

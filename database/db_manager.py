@@ -203,16 +203,19 @@ class DatabaseManager:
             return id_cabecera
 
     def actualizar_presupuesto(self, id_doc, id_cliente, subtotal, porcentaje_iva,
-                               total, lineas, estado):
+                               total, lineas, estado, fecha=None):
+        if fecha is not None:
+            fecha = datetime.strptime(fecha, "%d/%m/%Y").strftime("%d/%m/%Y")
         with closing(self.get_connection()) as conn, conn:
             cursor = conn.cursor()
             cursor.execute("""
                 UPDATE Documentos_Cabecera
-                SET id_cliente=?, subtotal=?, porcentaje_iva=?, total=?, estado=?
+                SET id_cliente=?, subtotal=?, porcentaje_iva=?, total=?, estado=?,
+                    fecha=COALESCE(?, fecha)
                 WHERE id=? AND tipo_documento='PRESUPUESTO'
                   AND COALESCE(ref_factura, '')=''
             """, (id_cliente, float(subtotal), float(porcentaje_iva), float(total),
-                  estado, id_doc))
+                  estado, fecha, id_doc))
             if cursor.rowcount != 1:
                 raise ValueError("El presupuesto no existe o ya ha sido facturado.")
             cursor.execute("DELETE FROM Documentos_Lineas WHERE id_cabecera=?", (id_doc,))

@@ -52,13 +52,26 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual((header[0], header[3], header[7]), (doc, "01/01/2026", 242))
         self.assertEqual(lines[0][5], 200)
 
+    def test_update_budget_date(self):
+        doc = self.budget()
+        self.db.actualizar_presupuesto(doc, self.client, 100, 21, 121,
+                                       [self.line], "Pendiente", fecha="15/12/2026")
+        header, _, _ = self.db.get_presupuesto_completo(doc)
+        self.assertEqual((header[0], header[3]), (doc, "15/12/2026"))
+        self.assertEqual(self.db.get_documentos_lista("PRESUPUESTO")[0][3], "15/12/2026")
+        with self.assertRaises(ValueError):
+            self.db.actualizar_presupuesto(doc, self.client, 100, 21, 121,
+                                           [self.line], "Pendiente", fecha="31/02/2026")
+        self.assertEqual(self.db.get_presupuesto_completo(doc)[0][3], "15/12/2026")
+
     def test_failed_edit_rolls_back(self):
         doc = self.budget()
         invalid = dict(self.line, descripcion=None)
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.actualizar_presupuesto(doc, self.client, 200, 21, 242, [invalid], "Aceptado")
+            self.db.actualizar_presupuesto(doc, self.client, 200, 21, 242, [invalid], "Aceptado", fecha="15/12/2026")
         header, lines, _ = self.db.get_presupuesto_completo(doc)
         self.assertEqual(header[7], 121)
+        self.assertEqual(header[3], "01/01/2026")
         self.assertEqual(lines[0][2], "Servicio")
 
     def test_duplicate_and_conversion(self):
@@ -101,6 +114,19 @@ class PDFTests(unittest.TestCase):
                     PDFGenerator("test.pdf")
             self.assertFalse(missing.exists())
 
+
+    def test_company_details_and_budget_date_in_pdf_header(self):
+        with tempfile.TemporaryDirectory() as folder, patch("pdf.pdf_generator.get_pdf_path", return_value=folder):
+            generator = PDFGenerator("presupuesto.pdf")
+            with patch.object(generator.c, "drawString", wraps=generator.c.drawString) as left, \
+                 patch.object(generator.c, "drawRightString", wraps=generator.c.drawRightString) as right:
+                generator.draw_header("PRESUPUESTO", "P1", "15/12/2026",
+                                      {"id": 1, "nombre": "Cliente", "nif": "TEST", "direccion": "Calle"})
+                text = [args[2] for args, _ in left.call_args_list + right.call_args_list]
+                self.assertIn("DOANA LANDS PROPERTIES", text)
+                self.assertIn("NIF B88694021", text)
+                self.assertIn("Fecha: 15/12/2026", text)
+                self.assertNotIn("NIF B42582775", text)
 
     def test_generation_and_failed_replace_preserves_previous(self):
         with tempfile.TemporaryDirectory() as folder, patch("pdf.pdf_generator.get_pdf_path", return_value=folder):

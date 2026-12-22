@@ -1,5 +1,5 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QComboBox, QStackedWidget, QMessageBox, QDialog, QLabel, QTextEdit, QFrame
-from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QComboBox, QStackedWidget, QMessageBox, QDialog, QLabel, QTextEdit, QFrame, QDateEdit
+from PyQt6.QtCore import Qt, QDate
 from datetime import datetime
 from decimal import Decimal
 from money import decimal_value, line_amount, totals, stored_tax
@@ -150,6 +150,11 @@ class PresupuestosView(QWidget):
         self.combo_cl.setMinimumWidth(350)
         self.entry_doc = QLineEdit()
         self.entry_doc.setMaximumWidth(120)
+        self.fecha_edit = QDateEdit(QDate.currentDate())
+        self.fecha_edit.setDisplayFormat("dd/MM/yyyy")
+        self.fecha_edit.setCalendarPopup(True)
+        self.fecha_edit.setMinimumWidth(132)
+        self.fecha_edit.setMaximumWidth(170)
         self.combo_iva = QComboBox()
         self.combo_iva.addItems(["21", "10", "4", "0"])
         self.combo_estado = QComboBox()
@@ -160,15 +165,22 @@ class PresupuestosView(QWidget):
         cabecera.addSpacing(30)
         cabecera.addWidget(QLabel("Nº Doc:"))
         cabecera.addWidget(self.entry_doc)
-        cabecera.addSpacing(15)
-        cabecera.addWidget(QLabel("% IVA:"))
-        cabecera.addWidget(self.combo_iva)
-        cabecera.addSpacing(15)
-        cabecera.addWidget(QLabel("Estado:"))
-        cabecera.addWidget(self.combo_estado)
         cabecera.addStretch()
         layout.addLayout(cabecera)
-        
+
+        datos_documento = QHBoxLayout()
+        datos_documento.setSpacing(10)
+        datos_documento.addWidget(QLabel("Fecha:"))
+        datos_documento.addWidget(self.fecha_edit)
+        datos_documento.addSpacing(20)
+        datos_documento.addWidget(QLabel("% IVA:"))
+        datos_documento.addWidget(self.combo_iva)
+        datos_documento.addSpacing(20)
+        datos_documento.addWidget(QLabel("Estado:"))
+        datos_documento.addWidget(self.combo_estado)
+        datos_documento.addStretch()
+        layout.addLayout(datos_documento)
+
         toolbar_lineas = QHBoxLayout()
         self.btn_add_linea = QPushButton("+ Añadir Línea")
         self.btn_del_linea = QPushButton("x Borrar Línea")
@@ -232,6 +244,7 @@ class PresupuestosView(QWidget):
         self.lines_table.setRowCount(0)
         self.entry_doc.clear()
         self.entry_doc.setReadOnly(False)
+        self.fecha_edit.setDate(QDate.currentDate())
         self.agregar_fila()
         self.stacked.setCurrentIndex(1)
 
@@ -256,7 +269,13 @@ class PresupuestosView(QWidget):
         if idx >= 0: self.combo_cl.setCurrentIndex(idx)
         
         self.entry_doc.setText(cab[2])
-        self.entry_doc.setReadOnly(True) 
+        self.entry_doc.setReadOnly(True)
+        fecha = QDate.fromString(cab[3], "dd/MM/yyyy")
+        if not fecha.isValid():
+            QMessageBox.warning(self, "Fecha no válida",
+                                "La fecha guardada no es válida. Selecciona la fecha correcta antes de guardar.")
+            fecha = QDate.currentDate()
+        self.fecha_edit.setDate(fecha)
         
         iva_str = str(int(cab[6]))
         if self.combo_iva.findText(iva_str) >= 0:
@@ -385,17 +404,13 @@ class PresupuestosView(QWidget):
         iva = decimal_value(self.combo_iva.currentText())
         cuota, tot = totals(subt, iva)
         estado_doc = self.combo_estado.currentText()
-        f_act = datetime.now().strftime("%d/%m/%Y")
+        f_act = self.fecha_edit.date().toString("dd/MM/yyyy")
         
         try:
             if self.id_edicion_actual:
-                cab, _, _ = self.db.get_presupuesto_completo(self.id_edicion_actual)
-                if not cab:
-                    raise ValueError("El presupuesto no existe.")
-                f_act = cab[3]
                 doc_id = self.id_edicion_actual
                 self.db.actualizar_presupuesto(doc_id, c_db["id"],
-                                                subt, iva, tot, l_db, estado_doc)
+                                                subt, iva, tot, l_db, estado_doc, fecha=f_act)
             else:
                 doc_id = self.db.insert_documento("PRESUPUESTO", num, f_act, c_db["id"],
                                          subt, iva, tot, l_db, estado_doc)
