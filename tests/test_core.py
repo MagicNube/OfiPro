@@ -1,0 +1,113 @@
+import sqlite3
+import tempfile
+import unittest
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+from database.db_manager import DatabaseManager
+from money import decimal_value, line_amount, totals, stored_tax
+from pdf.pdf_generator import PDFGenerator
+
+
+class MoneyTests(unittest.TestCase):
+    def test_spanish_amount_and_rounding(self):
+        self.assertEqual(decimal_value("1.234,56"), Decimal("1234.56"))
+        self.assertEqual(line_amount(Decimal("1"), Decimal("2.675"), Decimal(0)), Decimal("2.68"))
+        self.assertEqual(totals(Decimal("10.50"), Decimal(21)), (Decimal("2.21"), Decimal("12.71")))
+
+    def test_discount_and_invalid_input(self):
+        self.assertEqual(line_amount(Decimal(2), Decimal(100), Decimal(10)), Decimal("180.00"))
+        for value in ("NaN", "inf", "letras", ""):
+            with self.assertRaises(ValueError):
+                decimal_value(value)
+        for discount in (-1, 101):
+            with self.assertRaises(ValueError):
+                line_amount(Decimal(1), Decimal(10), Decimal(discount))
+
+    def test_regeneration_preserves_historical_total(self):
+        self.assertEqual(stored_tax(10.5, 12.7), Decimal("2.2"))
+
+
+class DatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = self.temp.name
+        with patch("config.get_db_path", return_value=self.path):
+            self.db = DatabaseManager()
+        self.db.insert_cliente("Cliente", "TEST", "Calle", "", "")
+        self.client = self.db.get_clientes()[0][0]
+        self.line = dict(descripcion="Servicio", cantidad=1, precio_unitario=100, importe=100)
+
+    def budget(self):
+        return self.db.insert_documento("PRESUPUESTO", "P1", "01/01/2026",
+                                        self.client, 100, 21, 121, [self.line])
+
+    def test_update_preserves_identity_and_date(self):
+        doc = self.budget()
+        self.db.actualizar_presupuesto(doc, self.client, 200, 21, 242,
+                                      [dict(self.line, importe=200)], "Pendiente")
+        header, lines, _ = self.db.get_presupuesto_completo(doc)
+        self.assertEqual((header[0], header[3], header[7]), (doc, "01/01/2026", 242))
+        self.assertEqual(lines[0][5], 200)
+
+    def test_failed_edit_rolls_back(self):
+        doc = self.budget()
+        invalid = dict(self.line, descripcion=None)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.actualizar_presupuesto(doc, self.client, 200, 21, 242, [invalid], "Aceptado")
+        header, lines, _ = self.db.get_presupuesto_completo(doc)
+        self.assertEqual(header[7], 121)
+        self.assertEqual(lines[0][2], "Servicio")
+
+    def test_duplicate_and_conversion(self):
+        doc = self.budget()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.budget()
+        invoice = self.db.convertir_presupuesto_a_factura(doc, "F1", "02/01/2026", [self.line])
+        self.assertEqual(self.db.get_presupuesto_completo(invoice)[0][7], 121)
+        with self.assertRaises(ValueError):
+            self.db.convertir_presupuesto_a_factura(doc, "F2", "02/01/2026", [self.line])
+        with self.assertRaises(ValueError):
+            self.db.actualizar_presupuesto(doc, self.client, 200, 21, 242, [self.line], "Pendiente")
+        self.assertFalse(self.db.delete_cliente(self.client))
+
+    def test_failed_conversion_keeps_budget(self):
+        doc = self.budget()
+        self.db.insert_documento("FACTURA", "F1", "01/01/2026", self.client, 100, 21, 121, [self.line])
+        with self.assertRaises(ValueError):
+            self.db.convertir_presupuesto_a_factura(doc, "F1", "02/01/2026", [self.line])
+        self.assertIsNone(self.db.get_presupuesto_completo(doc)[0][9])
+        self.assertEqual(len(self.db.get_documentos_lista("FACTURA")), 1)
+
+    def test_backup(self):
+        self.budget()
+        backup = self.db.backup()
+        with sqlite3.connect(backup) as conn:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM Documentos_Cabecera").fetchone()[0], 1)
+        with patch("config.get_db_path", return_value=self.path):
+            DatabaseManager()
+        self.assertEqual(len(list((Path(self.path) / "backups").glob("*.db"))), 2)
+
+
+class PDFTests(unittest.TestCase):
+    def test_generation_and_failed_replace_preserves_previous(self):
+        with tempfile.TemporaryDirectory() as folder, patch("pdf.pdf_generator.get_pdf_path", return_value=folder):
+            path = Path(folder) / "test.pdf"
+            client = {"id": 1, "nombre": "Cliente", "nif": "TEST", "direccion": "Calle"}
+            items = [{"descripcion": "Servicio " * 300, "cantidad": "1", "precio": "100", "importe": "100"}]
+            args = ("FACTURA", "F1", "01/01/2026", client, items, 100, 21, 21, 121)
+            PDFGenerator(path.name).generate(*args)
+            original = path.read_bytes()
+            self.assertTrue(original.startswith(b"%PDF"))
+            with patch("pdf.pdf_generator.os.replace", side_effect=PermissionError("Bloqueado")):
+                with self.assertRaises(PermissionError):
+                    PDFGenerator(path.name).generate(*args)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(folder).iterdir()), [path])
+
+
+if __name__ == "__main__":
+    unittest.main()

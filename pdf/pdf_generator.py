@@ -1,4 +1,6 @@
 import os
+import tempfile
+from io import BytesIO
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.lib import colors
@@ -12,7 +14,8 @@ class PDFGenerator:
         
         self.filepath = os.path.join(base_path, os.path.basename(filename))
         
-        self.c = canvas.Canvas(self.filepath, pagesize=A4)
+        self.buffer = BytesIO()
+        self.c = canvas.Canvas(self.buffer, pagesize=A4)
         self.width, self.height = A4
 
     def format_money(self, value):
@@ -53,7 +56,7 @@ class PDFGenerator:
         return y
 
     def draw_header(self, tipo_doc, num_doc, fecha, cliente_datos):
-        logo_path = os.path.join(os.path.dirname(__file__), "..", "assets", "logo.png")
+        logo_path = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "assets", "logo.png"))
         text_x = 50
         if os.path.exists(logo_path):
             self.c.drawImage(logo_path, 50, self.height - 110, width=130, height=60, preserveAspectRatio=True, mask='auto')
@@ -202,3 +205,12 @@ class PDFGenerator:
         self.draw_totals(base, iva_pct, cuota_iva, total, forma_pago)
         self.draw_footer()
         self.c.save()
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(self.filepath), delete=False) as f:
+                temp = f.name
+                f.write(self.buffer.getvalue())
+            os.replace(temp, self.filepath)
+        finally:
+            if temp and os.path.exists(temp):
+                os.unlink(temp)
